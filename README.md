@@ -4,12 +4,19 @@ Live Scripture listens to the sermon, writes down what the pastor says as they s
 Bible verses they name or read out. A verse the pastor **names** goes on the projector by itself.
 A verse they only **quote** waits for the operator. It works fully offline, on Windows 10 and 11.
 
+## Install
+
+Open **Live Scripture Setup** and press OK. It is one file with everything the app needs to listen, so it works without
+internet and without an administrator password. It adds shortcuts to the Desktop and Start menu. Opening a newer setup
+later updates the app and keeps your settings. To remove it: Windows Settings, Apps, Live Scripture.
+
 ## What you need
+
+- A 64-bit Windows 10 or 11 computer with about 1.2 GB free.
 
 - **Your own Bible files** (names ending in `.ewb`). Bible text is not part of this project. The app reads the files
   already on the computer, or the folder you choose in Settings, and never copies or sends them anywhere.
   It knows AMP, AMPC, GNT, KJV, MSG, NIV, NKJV and NLT. Check that your licence covers showing them this way.
-- **A speech model** (`.gguf`) in a folder named `Models` beside the app. Models are not part of this project either, because of their size.
 - A microphone. A feed from the sound desk is much better than a laptop's own microphone.
 
 ## On Sunday
@@ -57,16 +64,17 @@ position, and full screen or a band across the bottom. Words wrap and grow to fi
 
 Needs the [.NET 8 SDK](https://dotnet.microsoft.com/download).
 
-```
-dotnet publish src/LiveScripture/LiveScripture.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
-```
+1. Make a folder named `Models` beside `BuildSetup.bat` and put in it a speech model (`.gguf`) and the licence texts that go with it.
+   Models are not in this project because of their size.
+2. Run `BuildSetup.bat`. It makes `dist\Live Scripture Setup.exe`, with everything in `Models` inside it.
 
-When the file name contains "Setup", the same program is the installer: it installs for the current user, with no
-administrator password and no internet. Keep the `Models` folder beside it.
+A `Models` folder kept beside the finished setup is installed too. That is how to add a larger, more accurate model for
+computers with a strong graphics card.
 
 `dotnet run -c Release --project src/LiveScripture.Check` runs the verse-finding checks against the Bibles on your computer.
 
 ## Credits
 
 - Speech engine: transcribe.cpp, MIT licence (`THIRD-PARTY-transcribe.cpp-LICENSE.txt` and `src/LiveScripture/engine/licenses`)
+- Speech model inside the setup: Licensed by NVIDIA Corporation under the NVIDIA Open Model License
 - Font: Geist, SIL Open Font License 1.1 (`src/LiveScripture/Fonts/OFL.txt`)

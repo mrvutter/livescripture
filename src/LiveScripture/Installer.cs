@@ -9,39 +9,55 @@ namespace LiveScripture;
 
 /// <summary>
 /// The same exe is also the setup: when its file name contains "Setup" it offers to install or update itself for the
-/// current Windows user (no administrator password, no internet). The speech models travel in a "Models" folder beside
-/// the setup and are copied in with it. Bibles are never copied: the app reads the ones already on the computer.
+/// current Windows user (no administrator password, no internet). The light speech model travels inside the setup; a
+/// "Models" folder beside it, when there is one, is copied in too. Bibles are never copied: the app reads the ones already on the computer.
 /// </summary>
 internal static class Installer
 {
     const string AppName = "Live Scripture";
-    const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LiveScripture";
+    static string UninstallKey => _testRoot != null ? @"Software\LiveScriptureSetupTest" : @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LiveScripture";
 
-    public static string InstallDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", AppName);
+    /// <summary>Set by the tests: everything, shortcuts and Windows' list of programs included, goes here instead.</summary>
+    static string? _testRoot;
+
+    public static string InstallDir => Path.Combine(_testRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs"), AppName);
     static string InstalledExe => Path.Combine(InstallDir, "Live Scripture.exe");
     static string CurrentExe => Environment.ProcessPath ?? "";
-    static string DesktopLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppName + ".lnk");
-    static string StartMenuLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppName + ".lnk");
+    static string DesktopLink => Path.Combine(_testRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppName + ".lnk");
+    static string StartMenuLink => Path.Combine(_testRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppName + (_testRoot != null ? " (Start menu).lnk" : ".lnk"));
     static string Version => typeof(Installer).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     /// <summary>Returns true when this run should carry on and open the app.</summary>
     public static bool HandleStartup(string[] args)
     {
         if (args.Contains("--uninstall")) { Uninstall(); return false; }
-        if (args.Length == 2 && args[0] == "--setup-test")   // copies the files only: no shortcuts, no registry
+        if (args.Length >= 3 && args[0] == "--make-setup")   // --make-setup <new setup> <file> [<file>…]
         {
-            CopyFiles(args[1], (_, _) => { });
+            SetupPayload.Make(CurrentExe, args[1], args.Skip(2));
             return false;
         }
-        if (!Path.GetFileNameWithoutExtension(CurrentExe).Contains("Setup", StringComparison.OrdinalIgnoreCase)) return true;
+        if (args.Length == 2 && args[0] is "--setup-test" or "--uninstall-test")   // the real steps, without questions, inside one folder
+        {
+            _testRoot = Path.GetFullPath(args[1]);
+            if (args[0] == "--setup-test") { CopyFiles(InstallDir, (_, _) => { }); Finish(); }
+            else RemoveEverything(() => { });
+            return false;
+        }
+        var inside = SetupPayload.Read(CurrentExe);
+        if (inside == null && !Path.GetFileNameWithoutExtension(CurrentExe).Contains("Setup", StringComparison.OrdinalIgnoreCase)) return true;
+        if (inside == null && new FileInfo(CurrentExe).Length > 250_000_000)   // the program alone is about 90 MB
+        {
+            MessageBox.Show("This setup file is not complete. Please download or copy it again.", AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
 
         bool update = File.Exists(InstalledExe);
         if (MessageBox.Show((update ? $"Update {AppName} on this computer?\n\nYour settings are kept." : $"Install {AppName} on this computer?\n\nIt adds a shortcut to the Desktop and Start menu and works without internet.")
-                + (ModelsBeside().Count == 0 && SpeechModel.FindOnThisPc().Count == 0 ? "\n\nNote: the “Models” folder is not next to this setup, so the app will not be able to listen until a speech model is added." : ""),
+                + (Available().Count == 0 && SpeechModel.FindOnThisPc().Count == 0 ? "\n\nNote: this setup has no speech model with it, so the app will not be able to listen until one is added." : ""),
                 AppName, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return false;
         if (!CloseRunningCopies()) return false;
 
-        var need = new FileInfo(CurrentExe).Length + ModelsToCopy(InstallDir).Sum(f => f.Length) + 300_000_000;
+        var need = ToCopy(InstallDir).Sum(j => j.Length) + 300_000_000;
         var drive = new DriveInfo(Path.GetPathRoot(InstallDir)!);
         if (drive.AvailableFreeSpace < need)
         {
@@ -50,7 +66,7 @@ internal static class Installer
         }
         var error = CopyWithProgress();
         if (error == null)
-            try { CreateShortcut(DesktopLink); CreateShortcut(StartMenuLink); Register(); } catch (Exception ex) { error = ex; }
+            try { Finish(); } catch (Exception ex) { error = ex; }
         if (error != null)
         {
             App.Log(error);
@@ -61,40 +77,54 @@ internal static class Installer
         return false;
     }
 
-    static List<FileInfo> ModelsBeside()
+    static void Finish() { CreateShortcut(DesktopLink); CreateShortcut(StartMenuLink); Register(); }
+
+    /// <summary>One file to put in place: where its bytes are, and what they must add up to when that is known.</summary>
+    sealed record Job(string From, long Offset, long Length, string Name, string? Sha256);
+
+    /// <summary>Speech models and their licences: those inside this setup, then those in a "Models" folder beside it.</summary>
+    static List<Job> Available()
     {
+        var jobs = (SetupPayload.Read(CurrentExe)?.Files ?? new()).Select(e => new Job(CurrentExe, e.Offset, e.Length, e.Name, e.Sha256)).ToList();
         var dir = Path.Combine(Path.GetDirectoryName(CurrentExe) ?? "", "Models");
-        return Directory.Exists(dir) ? new DirectoryInfo(dir).GetFiles().Where(f => f.Length > 0).ToList() : new();
+        if (Directory.Exists(dir))
+            jobs.AddRange(new DirectoryInfo(dir).GetFiles().Where(f => f.Length > 0 && f.Extension != ".part")
+                .Where(f => !jobs.Any(j => j.Name.Equals(f.Name, StringComparison.OrdinalIgnoreCase)))
+                .Select(f => new Job(f.FullName, 0, f.Length, f.Name, null)).ToList());
+        return jobs;
     }
 
-    /// <summary>The big, most accurate model is only worth its 2 GB on a computer with a strong graphics card.</summary>
-    static List<FileInfo> ModelsToCopy(string target)
+    static List<Job> ToCopy(string target)
     {
-        var all = ModelsBeside();
+        var inside = SetupPayload.Read(CurrentExe);
+        var app = new Job(CurrentExe, 0, inside?.AppLength ?? new FileInfo(CurrentExe).Length, "Live Scripture.exe", inside?.AppSha256);
+        var all = Available();
         bool hasLight = all.Any(f => f.Name.Contains("parakeet", StringComparison.OrdinalIgnoreCase));
+        // The big, most accurate model is only worth its 2 GB on a computer with a strong graphics card.
         return all.Where(f => !(hasLight && !Graphics.IsStrong && f.Name.Contains("1.7B", StringComparison.OrdinalIgnoreCase)))
-            .Where(f => new FileInfo(Path.Combine(target, "Models", f.Name)) is var t && (!t.Exists || t.Length != f.Length)).ToList();
+            .Where(f => new FileInfo(Path.Combine(target, "Models", f.Name)) is var t && (!t.Exists || t.Length != f.Length))
+            .Prepend(app).ToList();
     }
 
     static void CopyFiles(string target, Action<double, string> progress)
     {
         Directory.CreateDirectory(Path.Combine(target, "Models"));
-        var jobs = new List<(FileInfo From, string To)> { (new FileInfo(CurrentExe), Path.Combine(target, "Live Scripture.exe")) };
-        jobs.AddRange(ModelsToCopy(target).Select(f => (f, Path.Combine(target, "Models", f.Name))));
-        double total = jobs.Sum(j => (double)j.From.Length), done = 0;
-        var buffer = new byte[4 << 20];
-        foreach (var (from, to) in jobs)
+        var jobs = ToCopy(target);
+        double total = jobs.Sum(j => (double)j.Length), done = 0;
+        foreach (var j in jobs)
         {
+            bool app = j.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+            var to = app ? Path.Combine(target, j.Name) : Path.Combine(target, "Models", j.Name);
             // Copy under a temporary name first, so an interrupted copy is never mistaken for a good file.
             var part = to + ".part";
-            using (var src = from.OpenRead())
+            string hash;
             using (var dst = File.Create(part))
-                for (int n; (n = src.Read(buffer)) > 0;)
-                {
-                    dst.Write(buffer, 0, n);
-                    done += n;
-                    progress(done / total, from.Extension == ".gguf" ? "Copying the speech model…" : "Copying Live Scripture…");
-                }
+                hash = SetupPayload.Copy(j.From, j.Offset, j.Length, dst, n => progress((done += n) / total, app ? "Copying Live Scripture…" : "Copying the speech model…"));
+            if (j.Sha256 != null && hash != j.Sha256)
+            {
+                File.Delete(part);
+                throw new InvalidDataException("This setup file is damaged. Please download or copy it again.");
+            }
             File.Move(part, to, overwrite: true);
         }
     }
@@ -130,7 +160,7 @@ internal static class Installer
     {
         var others = Process.GetProcesses().Where(p => p.Id != Environment.ProcessId && p.ProcessName.Replace(" ", "").StartsWith("LiveScripture", StringComparison.OrdinalIgnoreCase)).ToList();
         if (others.Count == 0) return true;
-        if (MessageBox.Show("Live Scripture is open right now. Close it so it can be updated?\n\n(During a service, choose No and update afterwards.)",
+        if (MessageBox.Show("Live Scripture is open right now. Close it and carry on?\n\n(During a service, choose No and do this afterwards.)",
                 AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
         foreach (var p in others)
             try { p.CloseMainWindow(); if (!p.WaitForExit(6000)) { p.Kill(); p.WaitForExit(3000); } } catch { }
@@ -152,11 +182,18 @@ internal static class Installer
     static void Uninstall()
     {
         if (MessageBox.Show($"Remove {AppName} from this computer?\n\nYour saved sermon transcripts are kept.", AppName, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (!CloseRunningCopies()) return;
+        RemoveEverything(() => MessageBox.Show($"{AppName} has been removed.", AppName));
+    }
+
+    static void RemoveEverything(Action tellUser)
+    {
         foreach (var link in new[] { DesktopLink, StartMenuLink }) try { if (File.Exists(link)) File.Delete(link); } catch { }
         try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
-        // Only ever removes the folder this setup made; the exe cannot delete itself while it is running.
-        Process.Start(new ProcessStartInfo("cmd.exe", $"/c timeout /t 2 /nobreak >nul & rmdir /s /q \"{InstallDir}\"") { CreateNoWindow = true, UseShellExecute = false });
-        MessageBox.Show($"{AppName} has been removed.", AppName);
+        tellUser();   // before the files go: this program is one of them, and Windows keeps it while the message is open
+        // Only ever removes the folder this setup made; the exe cannot delete itself while it is running, so this waits for it.
+        Process.Start(new ProcessStartInfo("cmd.exe", $"/c for /l %i in (1,1,20) do @(ping -n 2 127.0.0.1 >nul & rmdir /s /q \"{InstallDir}\" 2>nul & if not exist \"{InstallDir}\" exit)")
+            { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
     }
 
     static void CreateShortcut(string linkPath)
