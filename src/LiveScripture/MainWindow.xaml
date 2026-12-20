@@ -312,7 +312,7 @@
                                 <TextBlock Text="SHOW" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Label Content="Enter" Foreground="#B314120B" Background="#1F14120B" Margin="0,0,12,0">
+                        <Label Content="Enter" Foreground="#B3141414" Background="#1F141414" Margin="0,0,12,0">
                             <Label.Style>
                                 <Style TargetType="Label" BasedOn="{StaticResource Key}">
                                     <Style.Triggers><DataTrigger Binding="{Binding IsEnabled, ElementName=ShowButton}" Value="False"><Setter Property="Opacity" Value="0.4"/></DataTrigger></Style.Triggers>
@@ -362,7 +362,7 @@
 
         <!-- Sermon notes: over the left-hand side, so preview, live and the buttons stay in sight during the service -->
         <Grid x:Name="NotesLayer" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle">
-            <Border Background="#8C0D0C07" MouseLeftButtonDown="NotesScrim_Click"/>
+            <Border Background="#8C0E0E0E" MouseLeftButtonDown="NotesScrim_Click"/>
             <Border x:Name="NotesPanel" Width="720" HorizontalAlignment="Left" Background="{StaticResource B.Card}" BorderBrush="{StaticResource B.LineStrong}" BorderThickness="0,0,1,0">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="24,16,12,0">
@@ -415,7 +415,7 @@
 
         <!-- Settings: a drawer over the right-hand side, so it never squeezes the working window -->
         <Grid x:Name="SettingsLayer" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle">
-            <Border Background="#8C0D0C07" MouseLeftButtonDown="Scrim_Click"/>
+            <Border Background="#8C0E0E0E" MouseLeftButtonDown="Scrim_Click"/>
             <Border x:Name="SettingsPanel" Width="400" HorizontalAlignment="Right" Background="{StaticResource B.Card}" BorderBrush="{StaticResource B.LineStrong}" BorderThickness="1,0,0,0">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="24,16,12,16">

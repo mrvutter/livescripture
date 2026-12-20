@@ -35,6 +35,10 @@ public sealed class Settings
             if (s.Style.RefFontFamily == "Segoe UI") s.Style.RefFontFamily = "Tahoma";
             s.LookVersion = 1;
         }
+        // The built-in picture lives in the app's own folder, which moves when the app is updated: point at today's copy.
+        if (s.Style.BackgroundImage is { } bg && !File.Exists(bg)
+            && bg.EndsWith(Path.Combine("Backgrounds", "Deep blue.jpg"), StringComparison.OrdinalIgnoreCase))
+            s.Style.BackgroundImage = SlideStyle.StandardBackground;
         return s;
     }
 

@@ -8,11 +8,11 @@
     <RootNamespace>LiveScripture</RootNamespace>
     <AssemblyName>LiveScripture</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <AssemblyTitle>Live Scripture</AssemblyTitle>
     <Product>Live Scripture</Product>
-    <Company>mrvutter</Company>
-    <Copyright>Copyright © 2026 mrvutter</Copyright>
+    <Company>Vutter Limited</Company>
+    <Copyright>Copyright © 2026 Vutter Limited</Copyright>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <Description>Listens to the sermon and finds the scriptures as they are spoken</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -31,5 +31,6 @@
   <ItemGroup>
     <!-- transcribe.cpp engine (MIT): copied next to the app, extracted with it in the single-file build -->
     <None Include="engine\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Backgrounds\*.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

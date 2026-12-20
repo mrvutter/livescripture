@@ -47,7 +47,7 @@ public partial class App : Application
             // Test mode: off-screen, never focused, closes itself.
             var w = new MainWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000, ShowInTaskbar = false, ShowActivated = false };
             w.Show();
-            w.Dispatcher.BeginInvoke(async () => { try { if (e.Args.Contains("--long")) await w.LongServiceAsync(e.Args[1]); else await w.DemoSnapshotAsync(e.Args[1]); } catch (Exception ex) { Log(ex); } Shutdown(); });
+            w.Dispatcher.BeginInvoke(async () => { try { if (e.Args.Contains("--store")) await w.StorePicturesAsync(e.Args[1]); else if (e.Args.Contains("--looks")) await w.LooksPicturesAsync(e.Args[1]); else if (e.Args.Contains("--long")) await w.LongServiceAsync(e.Args[1]); else await w.DemoSnapshotAsync(e.Args[1]); } catch (Exception ex) { Log(ex); } Shutdown(); });
             return;
         }
         var main = new MainWindow();
@@ -78,7 +78,7 @@ public partial class App : Application
             int on = 1;
             if (hwnd == IntPtr.Zero) return;
             DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int));
-            int back = 0x0B1214, text = 0x8F9496;   // 0xBBGGRR: the window colour, so bar and window read as one piece (Windows 11)
+            int back = 0x141414, text = 0x9C9C9C;   // 0xBBGGRR: the window colour, so bar and window read as one piece (Windows 11)
             DwmSetWindowAttribute(hwnd, 35, ref back, sizeof(int));
             DwmSetWindowAttribute(hwnd, 36, ref text, sizeof(int));
         }

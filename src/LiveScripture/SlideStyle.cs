@@ -6,7 +6,12 @@ namespace LiveScripture;
 public sealed class SlideStyle
 {
     // Background
-    public string? BackgroundImage { get; set; }
+    public string? BackgroundImage { get; set; } = StandardBackground;
+    /// <summary>The picture that comes with the app (our own, deep blue light). New installs and "Reset" start with it.</summary>
+    public static string? StandardBackground
+    {
+        get { var p = System.IO.Path.Combine(AppContext.BaseDirectory, "Backgrounds", "Deep blue.jpg"); return System.IO.File.Exists(p) ? p : null; }
+    }
     /// <summary>Fill = zoom to cover the whole screen (edges may be cut); Fit = show the whole picture; Stretch = squash to the screen.</summary>
     public string BackgroundFit { get; set; } = "Fill";
     public string BackgroundColor { get; set; } = "#000000";
@@ -32,6 +37,23 @@ public sealed class SlideStyle
     public double Outline { get; set; } = 5;
     public string OutlineColor { get; set; } = "#000000";
     public bool Shadow { get; set; } = true;
+    /// <summary>How far the shadow falls from the letters, in screen pixels.</summary>
+    public double ShadowDepth { get; set; } = 5;
+    /// <summary>Which way the shadow falls, in degrees: 0 = right, 90 = up, 180 = left, 270 = down, 315 = down-right.</summary>
+    public double ShadowAngle { get; set; } = 315;
+    /// <summary>How soft the shadow's edge is: 0 = sharp.</summary>
+    public double ShadowBlur { get; set; } = 14;
+    /// <summary>0..1: how dark the shadow is.</summary>
+    public double ShadowOpacity { get; set; } = 0.85;
+
+    // Verse numbers. Left empty, each follows the reference, so the number and the reference look alike.
+    /// <summary>Font of the verse numbers; null = the reference's font (and its boldness).</summary>
+    public string? NumberFontFamily { get; set; }
+    public bool NumberBold { get; set; } = true;
+    /// <summary>Size of the verse numbers; 0 = the reference's size. Never bigger than the verse words.</summary>
+    public double NumberSize { get; set; }
+    /// <summary>True = raised to the top of the letters; false = sitting on the line like the words.</summary>
+    public bool NumberRaised { get; set; } = true;
 
     // Reference ("Isaiah 53:5 (NKJV)")
     public string RefFontFamily { get; set; } = "Tahoma";

@@ -996,13 +996,13 @@ public partial class MainWindow : Window
         File.WriteAllText(Path.Combine(dir, "operator-checks.txt"), log.ToString());
     }
 
-    static void Save(Window w, string path)
+    static void Save(Window w, string path, double scale = 1)
     {
         var el = (FrameworkElement)w.Content;
         el.UpdateLayout();
         var m = el.Margin;
         double W = el.ActualWidth + m.Left + m.Right, H = el.ActualHeight + m.Top + m.Bottom;
-        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)W, (int)H, 96, 96, PixelFormats.Pbgra32);
+        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Round(W * scale), (int)Math.Round(H * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {

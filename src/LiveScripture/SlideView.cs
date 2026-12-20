@@ -77,7 +77,7 @@ public sealed class SlideView : Grid
         _text.Look = st;
         _text.Reference = reference;
         _text.Verses = verses;
-        _text.Effect = st.Shadow ? new DropShadowEffect { Color = Colors.Black, ShadowDepth = 5, BlurRadius = 14, Opacity = 0.85, Direction = 315 } : null;
+        _text.Effect = st.Shadow ? new DropShadowEffect { Color = Colors.Black, ShadowDepth = Math.Clamp(st.ShadowDepth, 0, 60), BlurRadius = Math.Clamp(st.ShadowBlur, 0, 60), Opacity = Math.Clamp(st.ShadowOpacity, 0, 1), Direction = st.ShadowAngle } : null;
         _text.InvalidateVisual();
     }
 
@@ -153,9 +153,6 @@ sealed class SlideText : FrameworkElement
     public bool TooLong { get; private set; }
 
     const double MinSize = 30;
-    static readonly string Sup = "⁰¹²³⁴⁵⁶⁷⁸⁹";
-
-    static string Superscript(int n) => string.Concat(n.ToString(CultureInfo.InvariantCulture).Select(c => Sup[c - '0']));
 
     /// <summary>The verse text, plus where each small verse number sits in it (to colour them).</summary>
     public (string Text, List<(int Start, int Length)> Numbers) VerseText()
@@ -167,9 +164,9 @@ sealed class SlideText : FrameworkElement
             if (sb.Length > 0) sb.Append(' ');
             if (Look.VerseNumbers && v.Num > 0)
             {
-                var n = Superscript(v.Num);
+                var n = v.Num.ToString(CultureInfo.InvariantCulture);
                 nums.Add((sb.Length, n.Length));
-                sb.Append(n).Append('\u202F');
+                sb.Append(n).Append('\u00A0');
             }
             sb.Append(v.Text);
         }
@@ -202,27 +199,48 @@ sealed class SlideText : FrameworkElement
 
         // Reference: its own size, shrunk only if it would take more than a quarter of the height.
         FormattedText? refFt = null;
+        double rs = TopAligned ? Math.Min(st.RefSize, 52) : st.RefSize;
         if (!string.IsNullOrWhiteSpace(Reference))
         {
-            double rs = TopAligned ? Math.Min(st.RefSize, 52) : st.RefSize;
             refFt = Make(Reference, st.RefFontFamily, st.RefBold, rs, refFill, 1.1);
             while (refFt.Height > Area.Height * 0.25 && rs > 20) { rs -= 4; refFt = Make(Reference, st.RefFontFamily, st.RefBold, rs, refFill, 1.1); }
         }
         double gap = refFt == null ? 0 : (TopAligned ? 8 : refFt.Height * 0.35);
         double avail = Area.Height - (refFt?.Height ?? 0) - gap;
 
+        // Verse numbers look like the reference unless set otherwise: same font, same size (never bigger than the words).
+        double refSize = rs;   // the size the reference is actually drawn at
+        var numFont = new FontFamily(st.NumberFontFamily ?? st.RefFontFamily);
+        var numWeight = (st.NumberFontFamily == null ? st.RefBold : st.NumberBold) ? FontWeights.Bold : FontWeights.Normal;
+        double NumSize(double verseSize) => Math.Min(st.NumberSize > 0 ? st.NumberSize : refSize, verseSize);
+        // The number keeps its place in the line at its own size and font, so the words wrap around it correctly;
+        // it is then drawn on its own, so it can be raised to the top of the letters.
+        FormattedText Verse(double size)
+        {
+            var f = Make(text, st.FontFamily, st.Bold, size, fill, st.LineSpacing);
+            foreach (var (start, len) in numbers)
+            {
+                f.SetFontFamily(numFont, start, len);
+                f.SetFontWeight(numWeight, start, len);
+                f.SetFontSize(NumSize(size), start, len);
+                f.SetForegroundBrush(Brushes.Transparent, start, len);
+            }
+            return f;
+        }
+
         // Biggest verse size that fits: few words come out large, long passages shrink.
         double maxSize = TopAligned ? Math.Min(st.MaxSize, 64) : st.MaxSize;
-        double lo = Math.Min(MinSize, maxSize), hi = maxSize;
-        FormattedText ft = Make(text, st.FontFamily, st.Bold, hi, fill, st.LineSpacing);
+        double lo = Math.Min(MinSize, maxSize), hi = maxSize, size = hi;
+        FormattedText ft = Verse(hi);
         if (ft.Height > avail)
         {
             for (int i = 0; i < 14; i++)
             {
                 double mid = (lo + hi) / 2;
-                if (Make(text, st.FontFamily, st.Bold, mid, fill, st.LineSpacing).Height <= avail) lo = mid; else hi = mid;
+                if (Verse(mid).Height <= avail) lo = mid; else hi = mid;
             }
-            ft = Make(text, st.FontFamily, st.Bold, lo, fill, st.LineSpacing);
+            size = lo;
+            ft = Verse(lo);
             if (ft.Height > avail)
             {
                 TooLong = true;
@@ -230,29 +248,57 @@ sealed class SlideText : FrameworkElement
                 ft.Trimming = TextTrimming.WordEllipsis;
             }
         }
-
-        foreach (var (start, len) in numbers) ft.SetForegroundBrush(numFill, start, len);
         double blockH = ft.Height + gap + (refFt?.Height ?? 0);
         double y = TopAligned ? Area.Y : Area.Y + Math.Max(0, (Area.Height - blockH) / 2);
         double outline = TopAligned ? Math.Min(st.Outline, 4) : st.Outline;
         var pen = outline > 0 ? new Pen(SlideStyle.Brush(st.OutlineColor, Colors.Black), outline * 2) { LineJoin = PenLineJoin.Round } : null;
 
-        void Draw(FormattedText f, double top, Brush brush)
+        void Draw(FormattedText f, double top, Geometry? hide = null)
         {
             var geo = f.BuildGeometry(new Point(Area.X, top));
+            if (hide != null) geo = new CombinedGeometry(GeometryCombineMode.Exclude, geo, hide);
             if (pen != null) dc.DrawGeometry(null, pen, geo);   // outline first, letters on top: the edge stays outside
-            dc.DrawText(f, new Point(Area.X, top));            // letters keep their own colours (yellow numbers)
+            dc.DrawText(f, new Point(Area.X, top));
+        }
+
+        void DrawVerse(double top)
+        {
+            var origin = new Point(Area.X, top);
+            var places = new GeometryGroup();
+            var marks = new List<(string Num, Rect Box)>();
+            foreach (var (start, len) in numbers)
+            {
+                var box = ft.BuildHighlightGeometry(origin, start, len)?.Bounds ?? Rect.Empty;
+                if (box.IsEmpty || box.Width <= 0) continue;   // cut off at the end of a passage that is too long
+                places.Children.Add(new RectangleGeometry(box));
+                marks.Add((text.Substring(start, len), box));
+            }
+            Draw(ft, top, places.Children.Count > 0 ? places : null);
+            double ns = NumSize(size), lineH = size * st.LineSpacing;
+            var verseFace = new Typeface(new FontFamily(st.FontFamily), FontStyles.Normal, st.Bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal);
+            var numFace = new Typeface(numFont, FontStyles.Normal, numWeight, FontStretches.Normal);
+            foreach (var (num, box) in marks)
+            {
+                int line = (int)Math.Round((box.Y - top) / lineH);
+                double baseline = top + ft.Baseline + line * lineH;
+                // Raised: the top of the number lines up with the top of the capital letters.
+                if (st.NumberRaised) baseline -= verseFace.CapsHeight * size - numFace.CapsHeight * ns;
+                var nf = new FormattedText(num, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, numFace, ns, numFill, 1.0);
+                var at = new Point(box.X, baseline - nf.Baseline);
+                if (pen != null) dc.DrawGeometry(null, pen, nf.BuildGeometry(at));   // the same outline as the reference
+                dc.DrawText(nf, at);
+            }
         }
 
         if (refFt != null && st.RefPosition == "Above")
         {
-            Draw(refFt, y, refFill);
-            Draw(ft, y + refFt.Height + gap, fill);
+            Draw(refFt, y);
+            DrawVerse(y + refFt.Height + gap);
         }
         else
         {
-            Draw(ft, y, fill);
-            if (refFt != null) Draw(refFt, y + ft.Height + gap, refFill);
+            DrawVerse(y);
+            if (refFt != null) Draw(refFt, y + ft.Height + gap);
         }
     }
 }

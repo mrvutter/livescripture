@@ -15,33 +15,33 @@
              Measures: everything sits on a 4 px grid; controls are 32 high with 12 at the sides and 8 px corners; labels are medium weight;
              text is 14 to read and 12 for small print.
              Colour always means something: amber = the main action, a scripture reference or a switch that is on; the warm red = on the screen now, and taking it off. -->
-        <SolidColorBrush x:Key="B.Window" Color="#14120B"/>
-        <SolidColorBrush x:Key="B.Card" Color="#1B1913"/>
-        <SolidColorBrush x:Key="B.Field" Color="#201E18"/>
-        <SolidColorBrush x:Key="B.FieldHover" Color="#26241E"/>
-        <SolidColorBrush x:Key="B.Raised" Color="#2B2923"/>
-        <SolidColorBrush x:Key="B.Line" Color="#2A2821"/>
-        <SolidColorBrush x:Key="B.LineStrong" Color="#403E38"/>
-        <SolidColorBrush x:Key="B.Text" Color="#EDECEC"/>
-        <SolidColorBrush x:Key="B.Soft" Color="#C2C1BE"/>
-        <SolidColorBrush x:Key="B.Muted" Color="#96948F"/>
+        <SolidColorBrush x:Key="B.Window" Color="#141414"/>
+        <SolidColorBrush x:Key="B.Card" Color="#1A1A1A"/>
+        <SolidColorBrush x:Key="B.Field" Color="#202020"/>
+        <SolidColorBrush x:Key="B.FieldHover" Color="#262626"/>
+        <SolidColorBrush x:Key="B.Raised" Color="#2A2A2A"/>
+        <SolidColorBrush x:Key="B.Line" Color="#252525"/>
+        <SolidColorBrush x:Key="B.LineStrong" Color="#353535"/>
+        <SolidColorBrush x:Key="B.Text" Color="#EDEDED"/>
+        <SolidColorBrush x:Key="B.Soft" Color="#C2C2C2"/>
+        <SolidColorBrush x:Key="B.Muted" Color="#9C9C9C"/>
         <SolidColorBrush x:Key="B.Accent" Color="#C08532"/>
         <SolidColorBrush x:Key="B.AccentSoft" Color="#33C08532"/>
         <SolidColorBrush x:Key="B.AccentText" Color="#E0AE62"/>
         <SolidColorBrush x:Key="B.OnAccent" Color="#FFFFFF"/>
-        <SolidColorBrush x:Key="B.Light" Color="#EDECEC"/>
-        <SolidColorBrush x:Key="B.OnLight" Color="#14120B"/>
+        <SolidColorBrush x:Key="B.Light" Color="#EDEDED"/>
+        <SolidColorBrush x:Key="B.OnLight" Color="#141414"/>
         <SolidColorBrush x:Key="B.Ref" Color="#E3B25C"/>
         <SolidColorBrush x:Key="B.Go" Color="#C08532"/>
-        <SolidColorBrush x:Key="B.OnGo" Color="#14120B"/>
+        <SolidColorBrush x:Key="B.OnGo" Color="#141414"/>
         <SolidColorBrush x:Key="B.Stop" Color="#C4523F"/>
         <SolidColorBrush x:Key="B.LiveText" Color="#E8917E"/>
         <SolidColorBrush x:Key="B.LiveSoft" Color="#2EC4523F"/>
         <SolidColorBrush x:Key="B.Good" Color="#3FB58B"/>
-        <SolidColorBrush x:Key="B.Quote" Color="#C2C1BE"/>
+        <SolidColorBrush x:Key="B.Quote" Color="#C2C2C2"/>
         <SolidColorBrush x:Key="B.Warn" Color="#E0AE62"/>
-        <SolidColorBrush x:Key="B.Slide" Color="#0D0C07"/>
-        <SolidColorBrush x:Key="B.HoverWash" Color="#0FEDECEC"/>
+        <SolidColorBrush x:Key="B.Slide" Color="#0E0E0E"/>
+        <SolidColorBrush x:Key="B.HoverWash" Color="#0FEDEDED"/>
         <SolidColorBrush x:Key="B.PressWash" Color="#22000000"/>
         <!-- Geist travels inside the program (SIL Open Font License, see Fonts), so every computer shows the same letters. -->
         <FontFamily x:Key="F.Text">pack://application:,,,/Fonts/#Geist, Segoe UI Variable Text, Segoe UI</FontFamily>
@@ -59,7 +59,7 @@
             <Setter Property="Control.Template">
                 <Setter.Value>
                     <ControlTemplate>
-                        <Rectangle Margin="-2" RadiusX="10" RadiusY="10" Stroke="#C2C1BE" StrokeThickness="1.5" SnapsToDevicePixels="True"/>
+                        <Rectangle Margin="-2" RadiusX="10" RadiusY="10" Stroke="#C2C2C2" StrokeThickness="1.5" SnapsToDevicePixels="True"/>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -352,7 +352,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Thumb">
                         <Grid Width="14" Height="14" Background="Transparent">
-                            <Ellipse x:Name="E" Fill="#EDECEC" Stroke="{StaticResource B.Accent}" StrokeThickness="0">
+                            <Ellipse x:Name="E" Fill="#EDEDED" Stroke="{StaticResource B.Accent}" StrokeThickness="0">
                                 <Ellipse.Effect><DropShadowEffect BlurRadius="6" ShadowDepth="1" Opacity="0.5" Color="Black"/></Ellipse.Effect>
                             </Ellipse>
                         </Grid>
@@ -641,7 +641,7 @@
         <!-- A key on the keyboard, drawn beside what it does. -->
         <Style x:Key="Key" TargetType="Label">
             <Setter Property="Foreground" Value="{StaticResource B.Muted}"/>
-            <Setter Property="Background" Value="#14EDECEC"/>
+            <Setter Property="Background" Value="#14EDEDED"/>
             <Setter Property="IsHitTestVisible" Value="False"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="HorizontalAlignment" Value="Right"/>

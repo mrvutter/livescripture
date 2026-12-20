@@ -194,12 +194,33 @@ public sealed class StyleWindow : Window
         Row("Biggest text size", Slider(50, 180, St.MaxSize, v => St.MaxSize = v));
         Row("Line spacing", Slider(0.9, 1.6, St.LineSpacing, v => St.LineSpacing = v));
         Row("Line up", Choice(new[] { ("Centre", "Center"), ("Left", "Left"), ("Right", "Right") }, St.Align, v => St.Align = v));
-        Row("Show verse numbers (small, raised)", Check(St.VerseNumbers, v => St.VerseNumbers = v));
-        Row("Verse numbers in the same colour as the reference", Check(St.NumberColor == null, v => { St.NumberColor = v ? null : St.TextColor; BuildForm(); }));
-        if (St.NumberColor != null) Row("Verse number colour", ColorPick(St.NumberColor, v => St.NumberColor = v));
         Row("Outline thickness", Slider(0, 14, St.Outline, v => St.Outline = v));
         Row("Outline colour", ColorPick(St.OutlineColor, v => St.OutlineColor = v));
-        Row("Soft shadow behind the words", Check(St.Shadow, v => St.Shadow = v));
+        Row("Shadow behind the words", Check(St.Shadow, v => { St.Shadow = v; BuildForm(); }));
+        if (St.Shadow)
+        {
+            Row("Shadow distance", Slider(0, 40, St.ShadowDepth, v => St.ShadowDepth = v, v => $"{v:0} px"));
+            Row("Shadow angle", Slider(0, 359, St.ShadowAngle, v => St.ShadowAngle = v, v => $"{v:0}° {Direction(v)}"));
+            Row("Shadow softness", Slider(0, 40, St.ShadowBlur, v => St.ShadowBlur = v, v => $"{v:0}"));
+            Row("Shadow darkness", Slider(0.1, 1, St.ShadowOpacity, v => St.ShadowOpacity = v, v => $"{v * 100:0}%"));
+        }
+
+        Section("\uE8FD", "Verse numbers");
+        Row("Show verse numbers", Check(St.VerseNumbers, v => { St.VerseNumbers = v; BuildForm(); }));
+        if (St.VerseNumbers)
+        {
+            Row("Position", Choice(new[] { ("Raised", "Raised"), ("On the line", "Line") }, St.NumberRaised ? "Raised" : "Line", v => St.NumberRaised = v == "Raised"));
+            Row("Same font as the reference", Check(St.NumberFontFamily == null, v => { St.NumberFontFamily = v ? null : St.RefFontFamily; St.NumberBold = St.RefBold; BuildForm(); }));
+            if (St.NumberFontFamily != null)
+            {
+                Row("Font", FontPick(St.NumberFontFamily, v => St.NumberFontFamily = v));
+                Row("Bold", Check(St.NumberBold, v => St.NumberBold = v));
+            }
+            Row("Same size as the reference", Check(St.NumberSize <= 0, v => { St.NumberSize = v ? 0 : St.RefSize; BuildForm(); }));
+            if (St.NumberSize > 0) Row("Size", Slider(20, 130, St.NumberSize, v => St.NumberSize = v));
+            Row("Same colour as the reference", Check(St.NumberColor == null, v => { St.NumberColor = v ? null : St.TextColor; BuildForm(); }));
+            if (St.NumberColor != null) Row("Colour", ColorPick(St.NumberColor, v => St.NumberColor = v));
+        }
 
         Section("\uE736", "Reference, such as Isaiah 53:5 (NKJV)");
         Row("Font", FontPick(St.RefFontFamily, v => St.RefFontFamily = v));
@@ -209,6 +230,15 @@ public sealed class StyleWindow : Window
         Row("Position", Choice(new[] { ("Below the verse", "Below"), ("Above the verse", "Above") }, St.RefPosition, v => St.RefPosition = v));
         Row("Show the version (NKJV, NIV…)", Check(St.ShowVersion, v => St.ShowVersion = v));
         _building = false;
+    }
+
+    /// <summary>For the test pictures: scroll the settings to a place.</summary>
+    internal void ScrollFormTo(double y) { _scroll.UpdateLayout(); _scroll.ScrollToVerticalOffset(y); }
+
+    static string Direction(double deg)
+    {
+        string[] arrows = { "→", "↗", "↑", "↖", "←", "↙", "↓", "↘" };   // which way the shadow falls
+        return arrows[(int)Math.Round(((deg % 360) + 360) % 360 / 45) % 8];
     }
 
     void ChoosePicture()
