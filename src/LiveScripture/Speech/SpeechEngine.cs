@@ -17,7 +17,6 @@ public sealed record SpeechModel(string Path, string Label, int Rank)
         var folders = new[]
         {
             System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? "", "Models"),
-            System.IO.Path.Combine(Installer.InstallDir, "Models"),
             System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "huggingface", "hub"),
         };
         foreach (var f in folders.Where(Directory.Exists).SelectMany(d => Directory.EnumerateFiles(d, "*.gguf", SearchOption.AllDirectories)))

@@ -18,9 +18,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, ex) => Log(ex.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, ex) => { Log(ex.Exception); ex.SetObserved(); };
 
-        ShutdownMode = ShutdownMode.OnExplicitShutdown;   // the setup's own windows must not end the app early
-        if (!Installer.HandleStartup(e.Args)) { Shutdown(); return; }
-
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
         bool snapshot = e.Args.Length > 0 && e.Args[0] == "--snapshot";
         _instance = new Mutex(!snapshot, snapshot ? InstanceName + ".Test" : InstanceName, out bool first);
         if (!first)

@@ -6,9 +6,16 @@ A verse they only **quote** waits for the operator. It works fully offline, on W
 
 ## Install
 
-Open **Live Scripture Setup** and press OK. It is one file with everything the app needs to listen, so it works without
-internet and without an administrator password. It adds shortcuts to the Desktop and Start menu. Opening a newer setup
-later updates the app and keeps your settings. To remove it: Windows Settings, Apps, Live Scripture.
+Open **LiveScripture-Setup** and follow the usual steps: Next, Install, Finish. It has everything the app needs to
+listen, so it works without internet and without an administrator password. It adds shortcuts to the Desktop and Start
+menu. A newer setup updates the app and keeps your settings. To remove it: Windows Settings, Apps, Live Scripture.
+
+## Why Windows may warn about it, and how that goes away
+
+Windows shows "Windows protected your PC" for any program that has no publisher signature, and for new signed ones until
+enough people have installed them. It is not a virus warning: Windows' own virus scan finds nothing in these files.
+Apps installed from the **Microsoft Store** never get that warning, because Microsoft checks and signs them itself.
+`setup\BuildStorePackage.ps1` makes the Store package (`dist\*.msix`); fill in the three values from Partner Center first.
 
 ## What you need
 
@@ -63,10 +70,11 @@ position, and full screen or a band across the bottom. Words wrap and grow to fi
 ## Build
 
 Needs the [.NET 8 SDK](https://dotnet.microsoft.com/download).
+Needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) too.
 
 1. Make a folder named `Models` beside `BuildSetup.bat` and put in it a speech model (`.gguf`).
    Models are not in this project because of their size.
-2. Run `BuildSetup.bat`. It makes `dist\Live Scripture Setup.exe`, with the model and the texts in `licences` inside it.
+2. Run `BuildSetup.bat`. It makes `dist\LiveScripture-Setup.exe`, with the model and the texts in `licences` inside it.
    Those texts are for the model named in them; change them if you use another.
 
 A `Models` folder kept beside the finished setup is installed too. That is how to add a larger, more accurate model for
