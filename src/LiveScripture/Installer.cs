@@ -39,8 +39,10 @@ internal static class Installer
         if (args.Length == 2 && args[0] is "--setup-test" or "--uninstall-test")   // the real steps, without questions, inside one folder
         {
             _testRoot = Path.GetFullPath(args[1]);
-            if (args[0] == "--setup-test") { CopyFiles(InstallDir, (_, _) => { }); Finish(); }
-            else RemoveEverything(() => { });
+            if (args[0] == "--uninstall-test") RemoveEverything(() => { });
+            else
+                try { CopyFiles(InstallDir, (_, _) => { }); Finish(); }
+                catch (Exception ex) { Directory.CreateDirectory(_testRoot); File.WriteAllText(Path.Combine(_testRoot, "error.txt"), Failed(ex)); }
             return false;
         }
         var inside = SetupPayload.Read(CurrentExe);
@@ -70,12 +72,14 @@ internal static class Installer
         if (error != null)
         {
             App.Log(error);
-            MessageBox.Show("Could not finish installing: " + error.Message, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(Failed(error), AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
         Process.Start(new ProcessStartInfo(InstalledExe) { UseShellExecute = true, WorkingDirectory = InstallDir });
         return false;
     }
+
+    static string Failed(Exception error) => "Could not finish installing. " + error.Message;
 
     static void Finish() { CreateShortcut(DesktopLink); CreateShortcut(StartMenuLink); Register(); }
 
@@ -88,7 +92,7 @@ internal static class Installer
         var jobs = (SetupPayload.Read(CurrentExe)?.Files ?? new()).Select(e => new Job(CurrentExe, e.Offset, e.Length, e.Name, e.Sha256)).ToList();
         var dir = Path.Combine(Path.GetDirectoryName(CurrentExe) ?? "", "Models");
         if (Directory.Exists(dir))
-            jobs.AddRange(new DirectoryInfo(dir).GetFiles().Where(f => f.Length > 0 && f.Extension != ".part")
+            jobs.AddRange(new DirectoryInfo(dir).GetFiles().Where(f => f.Length > 0 && (f.Extension.ToLowerInvariant() is ".gguf" or ".txt"))
                 .Where(f => !jobs.Any(j => j.Name.Equals(f.Name, StringComparison.OrdinalIgnoreCase)))
                 .Select(f => new Job(f.FullName, 0, f.Length, f.Name, null)).ToList());
         return jobs;
@@ -111,21 +115,24 @@ internal static class Installer
         Directory.CreateDirectory(Path.Combine(target, "Models"));
         var jobs = ToCopy(target);
         double total = jobs.Sum(j => (double)j.Length), done = 0;
-        foreach (var j in jobs)
+        string To(Job j) => Path.Combine(target, j == jobs[0] ? "" : "Models", j.Name);   // the first one is the app
+        try
         {
-            bool app = j.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
-            var to = app ? Path.Combine(target, j.Name) : Path.Combine(target, "Models", j.Name);
-            // Copy under a temporary name first, so an interrupted copy is never mistaken for a good file.
-            var part = to + ".part";
-            string hash;
-            using (var dst = File.Create(part))
-                hash = SetupPayload.Copy(j.From, j.Offset, j.Length, dst, n => progress((done += n) / total, app ? "Copying Live Scripture…" : "Copying the speech model…"));
-            if (j.Sha256 != null && hash != j.Sha256)
+            // Everything is copied under a temporary name and checked before anything is put in place, so a setup that
+            // is damaged or interrupted leaves the copy already on the computer as it was.
+            foreach (var j in jobs)
             {
-                File.Delete(part);
-                throw new InvalidDataException("This setup file is damaged. Please download or copy it again.");
+                string hash;
+                using (var dst = File.Create(To(j) + ".part"))
+                    hash = SetupPayload.Copy(j.From, j.Offset, j.Length, dst, n => progress((done += n) / total, j == jobs[0] ? "Copying Live Scripture…" : "Copying the speech model…"));
+                if (j.Sha256 != null && hash != j.Sha256) throw new InvalidDataException("This setup file is damaged. Please download or copy it again.");
             }
-            File.Move(part, to, overwrite: true);
+            foreach (var j in jobs) File.Move(To(j) + ".part", To(j), overwrite: true);
+        }
+        catch
+        {
+            foreach (var j in jobs) try { File.Delete(To(j) + ".part"); } catch { }
+            throw;
         }
     }
 

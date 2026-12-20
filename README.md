@@ -64,9 +64,10 @@ position, and full screen or a band across the bottom. Words wrap and grow to fi
 
 Needs the [.NET 8 SDK](https://dotnet.microsoft.com/download).
 
-1. Make a folder named `Models` beside `BuildSetup.bat` and put in it a speech model (`.gguf`) and the licence texts that go with it.
+1. Make a folder named `Models` beside `BuildSetup.bat` and put in it a speech model (`.gguf`).
    Models are not in this project because of their size.
-2. Run `BuildSetup.bat`. It makes `dist\Live Scripture Setup.exe`, with everything in `Models` inside it.
+2. Run `BuildSetup.bat`. It makes `dist\Live Scripture Setup.exe`, with the model and the texts in `licences` inside it.
+   Those texts are for the model named in them; change them if you use another.
 
 A `Models` folder kept beside the finished setup is installed too. That is how to add a larger, more accurate model for
 computers with a strong graphics card.
