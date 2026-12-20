@@ -1,0 +1,50 @@
+using System.IO;
+using System.Text.Json;
+
+namespace LiveScripture;
+
+public sealed class Settings
+{
+    public string Version { get; set; } = "NKJV";
+    public int MicIndex { get; set; } = 0;
+    public string? ModelPath { get; set; }
+    /// <summary>Where the Bible files are, when not in the usual folder.</summary>
+    public string? BibleFolder { get; set; }
+    public string? OutputDevice { get; set; }
+    public bool LowerThird { get; set; } = false;
+    public bool KeepOnTop { get; set; } = true;
+    /// <summary>Verses the pastor names go straight to the screen. On unless switched off. (Named differently from the
+    /// older "AutoShow", which was off by default, so an old settings file doesn't keep it off.)</summary>
+    public bool AutoLive { get; set; } = true;
+    public bool SaveTranscript { get; set; } = true;
+    public SlideStyle Style { get; set; } = new();
+    /// <summary>1 = the projected font has been moved from the old standard (Segoe UI) to Tahoma. Done once, so a font
+    /// chosen afterwards in Screen look, Segoe UI included, stays.</summary>
+    public int LookVersion { get; set; }
+
+    static string FilePath => Path.Combine(App.DataDir, "settings.json");
+
+    public static Settings Load()
+    {
+        Settings s = new();
+        try { if (File.Exists(FilePath)) s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new(); }
+        catch { }
+        if (s.LookVersion < 1)
+        {
+            if (s.Style.FontFamily == "Segoe UI") s.Style.FontFamily = "Tahoma";
+            if (s.Style.RefFontFamily == "Segoe UI") s.Style.RefFontFamily = "Tahoma";
+            s.LookVersion = 1;
+        }
+        return s;
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(App.DataDir);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { }
+    }
+}

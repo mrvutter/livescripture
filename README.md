@@ -1,0 +1,72 @@
+# Live Scripture
+
+Live Scripture listens to the sermon, writes down what the pastor says as they speak, and finds the
+Bible verses they name or read out. A verse the pastor **names** goes on the projector by itself.
+A verse they only **quote** waits for the operator. It works fully offline, on Windows 10 and 11.
+
+## What you need
+
+- **Your own Bible files** (names ending in `.ewb`). Bible text is not part of this project. The app reads the files
+  already on the computer, or the folder you choose in Settings, and never copies or sends them anywhere.
+  It knows AMP, AMPC, GNT, KJV, MSG, NIV, NKJV and NLT. Check that your licence covers showing them this way.
+- **A speech model** (`.gguf`) in a folder named `Models` beside the app. Models are not part of this project either, because of their size.
+- A microphone. A feed from the sound desk is much better than a laptop's own microphone.
+
+## On Sunday
+
+1. Open the app. The Bibles load by themselves in a few seconds.
+2. Pick the microphone and press **Start listening**.
+3. From left to right:
+   - **Transcript:** the pastor's words, grey while still being heard and white once final.
+   - **Found / History:** verses named or read, newest on top, and what has been shown.
+   - **Find:** type `jn 3 16` or words from a verse, or browse by book and chapter. Click = preview, double-click = show.
+   - **Preview and Live**, then **SHOW**, **HIDE** and the arrows for the previous and next verse.
+4. **Auto-live** puts a named verse straight on the screen. Switch it off to approve every verse yourself.
+
+**Keys:** Down / Page Down = next verse, Up / Page Up = previous verse, Enter = show, Esc = hide, Ctrl+F = find.
+
+## What it understands
+
+| The pastor says | It finds |
+| --- | --- |
+| "John chapter three verse sixteen", "John 316" | John 3:16 |
+| "first Corinthians thirteen four through seven" | 1 Corinthians 13:4-7 |
+| "the book of Romans" … "chapter eight verse twenty-eight" | Romans 8:28 |
+| *(after Romans 8:28)* "drop down to verse thirty-one" | Romans 8:31 |
+| reads a verse aloud without naming it | the verse, in the version whose wording is closest |
+| "I had a job interview and Mark was there" | nothing: everyday words are not mistaken for books |
+
+## Sermon notes
+
+The whole sermon is kept in paragraphs, with the scriptures written out as references. **Copy for AI**, **Save as Word** or
+**Save as text**. When you stop listening, a Word copy is also saved in `Documents\Live Scripture\Sermon Notes`.
+
+## Screen look
+
+Background picture with zoom and position, darkening, font, colours, outline, shadow, spacing, verse numbers, reference
+position, and full screen or a band across the bottom. Words wrap and grow to fit the screen by themselves.
+
+## Limits
+
+- English only.
+- A verse retold in the pastor's own words is usually not found.
+- If the speech model mishears a number, the wrong verse can go up. Press Esc.
+- On a computer without a separate graphics card, use the **Fastest** model.
+
+## Build
+
+Needs the [.NET 8 SDK](https://dotnet.microsoft.com/download).
+
+```
+dotnet publish src/LiveScripture/LiveScripture.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
+```
+
+When the file name contains "Setup", the same program is the installer: it installs for the current user, with no
+administrator password and no internet. Keep the `Models` folder beside it.
+
+`dotnet run -c Release --project src/LiveScripture.Check` runs the verse-finding checks against the Bibles on your computer.
+
+## Credits
+
+- Speech engine: transcribe.cpp, MIT licence (`THIRD-PARTY-transcribe.cpp-LICENSE.txt` and `src/LiveScripture/engine/licenses`)
+- Font: Geist, SIL Open Font License 1.1 (`src/LiveScripture/Fonts/OFL.txt`)

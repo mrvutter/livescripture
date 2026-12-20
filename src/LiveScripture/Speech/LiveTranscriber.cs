@@ -1,0 +1,217 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using NAudio.Wave;
+
+namespace LiveScripture.Speech;
+
+/// <summary>
+/// Listens to a microphone and produces text as the pastor speaks.
+///
+/// The accurate model (Qwen3-ASR) works on whole phrases, not word by word, so this:
+///  1. cuts the sound into phrases at natural pauses (or every ~12 seconds if there is no pause),
+///  2. about once a second re-reads the phrase still being spoken and shows it as a grey "draft",
+///  3. when the phrase ends, reads it once more and makes it final (black).
+/// All speech work happens on one background thread; if the PC falls behind, drafts are skipped, never finals.
+/// </summary>
+public sealed class LiveTranscriber : IDisposable
+{
+    const int Rate = 16000;
+    const int FrameMs = 30, FrameLen = Rate * FrameMs / 1000;
+    const int PreRollFrames = 12;          // 0.36 s kept from before speech starts
+    const int EndSilenceFrames = 22;       // 0.66 s of quiet ends a phrase
+    const int MaxPhraseFrames = 400;       // 12 s: cut at the quietest moment of the last 3 s
+    static readonly TimeSpan DraftEvery = TimeSpan.FromMilliseconds(900);
+
+    readonly SpeechEngine _engine;
+    WaveInEvent? _mic;
+    readonly Thread _worker;
+    readonly BlockingCollection<Job> _jobs = new();
+    volatile Job? _pendingDraft;
+    readonly AutoResetEvent _draftSignal = new(false);
+    bool _disposed;
+
+    // capture state (mic thread only)
+    readonly List<float> _frameBuf = new();
+    readonly Queue<float[]> _preRoll = new();
+    readonly List<float[]> _phrase = new();
+    readonly List<float> _phraseEnergy = new();
+    bool _inSpeech;
+    int _silentFrames;
+    float _noiseFloor = 0.004f;
+    DateTime _lastDraft = DateTime.MinValue;
+    long _phraseId;
+
+    /// <summary>Text of the phrase still being spoken (may change).</summary>
+    public event Action<string>? Draft;
+    /// <summary>A finished phrase.</summary>
+    public event Action<string>? Final;
+    /// <summary>Input level 0..1 for the meter, about 30 times a second.</summary>
+    public event Action<float>? Level;
+    /// <summary>Something went wrong (shown to the operator; listening continues where possible).</summary>
+    public event Action<string>? Problem;
+    /// <summary>How long the last final phrase took to read, and how long the phrase was.</summary>
+    public event Action<TimeSpan, TimeSpan>? Timing;
+
+    public int FinalsWaiting => _jobs.Count;
+
+    long _lastSound = Environment.TickCount64;
+    /// <summary>How long since the microphone last delivered anything (silence counts as something). A microphone that was
+    /// unplugged, or lost while the computer slept, simply goes quiet like this, often with no error.</summary>
+    public TimeSpan SinceSound => TimeSpan.FromMilliseconds(Environment.TickCount64 - Volatile.Read(ref _lastSound));
+
+    sealed record Job(long PhraseId, float[] Audio, bool IsFinal);
+
+    public LiveTranscriber(SpeechEngine engine)
+    {
+        _engine = engine;
+        _worker = new Thread(Work) { IsBackground = true, Name = "speech", Priority = ThreadPriority.AboveNormal };
+        _worker.Start();
+    }
+
+    public static List<string> Microphones()
+    {
+        var l = new List<string>();
+        for (int i = 0; i < WaveInEvent.DeviceCount; i++) l.Add(WaveInEvent.GetCapabilities(i).ProductName);
+        return l;
+    }
+
+    public void Start(int deviceIndex)
+    {
+        Stop();
+        _mic = new WaveInEvent { DeviceNumber = deviceIndex, WaveFormat = new WaveFormat(Rate, 16, 1), BufferMilliseconds = 60, NumberOfBuffers = 4 };
+        _mic.DataAvailable += OnAudio;
+        _mic.RecordingStopped += (_, e) => { if (e.Exception != null) Problem?.Invoke("Microphone stopped: " + e.Exception.Message); };
+        _mic.StartRecording();
+        Volatile.Write(ref _lastSound, Environment.TickCount64);
+    }
+
+    public void Stop()
+    {
+        if (_mic == null) return;
+        try { _mic.StopRecording(); } catch { }
+        _mic.Dispose();
+        _mic = null;
+        if (_inSpeech) EndPhrase(_phrase.Count);
+        _inSpeech = false;
+    }
+
+    void OnAudio(object? sender, WaveInEventArgs e)
+    {
+        Volatile.Write(ref _lastSound, Environment.TickCount64);
+        for (int i = 0; i + 1 < e.BytesRecorded; i += 2)
+        {
+            _frameBuf.Add(BitConverter.ToInt16(e.Buffer, i) / 32768f);
+            if (_frameBuf.Count == FrameLen) { OnFrame(_frameBuf.ToArray()); _frameBuf.Clear(); }
+        }
+    }
+
+    void OnFrame(float[] f)
+    {
+        double sum = 0; foreach (var s in f) sum += s * s;
+        float rms = (float)Math.Sqrt(sum / f.Length);
+        Level?.Invoke(Math.Min(1f, rms * 8));
+
+        // Follow the room's background noise slowly; speech is clearly louder than it.
+        if (!_inSpeech) _noiseFloor = rms < _noiseFloor ? _noiseFloor * 0.9f + rms * 0.1f : _noiseFloor * 0.995f + rms * 0.005f;
+        float threshold = Math.Max(0.008f, _noiseFloor * 3f);
+        bool loud = rms > threshold;
+
+        if (!_inSpeech)
+        {
+            _preRoll.Enqueue(f);
+            if (_preRoll.Count > PreRollFrames) _preRoll.Dequeue();
+            if (loud)
+            {
+                _inSpeech = true; _silentFrames = 0; _phraseId++;
+                _phrase.Clear(); _phraseEnergy.Clear();
+                foreach (var p in _preRoll) { _phrase.Add(p); _phraseEnergy.Add(0); }
+                _preRoll.Clear();
+            }
+            return;
+        }
+
+        _phrase.Add(f); _phraseEnergy.Add(rms);
+        _silentFrames = loud ? 0 : _silentFrames + 1;
+
+        if (_silentFrames >= EndSilenceFrames) { EndPhrase(_phrase.Count); return; }
+        if (_phrase.Count >= MaxPhraseFrames)
+        {
+            // No pause for 12 s: cut at the quietest frame of the last 3 s so we don't split a word.
+            int from = _phrase.Count - 100, cut = from;
+            for (int i = from; i < _phrase.Count; i++) if (_phraseEnergy[i] < _phraseEnergy[cut]) cut = i;
+            EndPhrase(cut + 1);
+            return;
+        }
+        if (DateTime.UtcNow - _lastDraft > DraftEvery && _phrase.Count > 25)
+        {
+            _lastDraft = DateTime.UtcNow;
+            _pendingDraft = new Job(_phraseId, Flatten(_phrase, _phrase.Count), false);
+            _draftSignal.Set();
+        }
+    }
+
+    void EndPhrase(int frames)
+    {
+        var audio = Flatten(_phrase, frames);
+        var rest = _phrase.Skip(frames).ToList();
+        var restE = _phraseEnergy.Skip(frames).ToList();
+        _pendingDraft = null;
+        if (frames > 15) _jobs.Add(new Job(_phraseId, audio, true));
+        _draftSignal.Set();
+        if (rest.Count > 0)
+        {
+            // carry on straight into the next phrase
+            _phraseId++;
+            _phrase.Clear(); _phrase.AddRange(rest);
+            _phraseEnergy.Clear(); _phraseEnergy.AddRange(restE);
+            _silentFrames = 0;
+        }
+        else { _inSpeech = false; _phrase.Clear(); _phraseEnergy.Clear(); }
+    }
+
+    static float[] Flatten(List<float[]> frames, int count)
+    {
+        var a = new float[count * FrameLen];
+        for (int i = 0; i < count; i++) Array.Copy(frames[i], 0, a, i * FrameLen, FrameLen);
+        return a;
+    }
+
+    void Work()
+    {
+        long lastFinalPhrase = 0;
+        while (!_disposed || _jobs.Count > 0)   // on shutdown, finish phrases already heard, skip drafts
+        {
+            Job? job = null;
+            if (!_jobs.TryTake(out job))
+            {
+                var d = _pendingDraft;
+                if (d != null && !_disposed && d.PhraseId > lastFinalPhrase) { _pendingDraft = null; job = d; }
+            }
+            if (job == null) { _draftSignal.WaitOne(200); continue; }   // signalled for both drafts and finals
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                var text = _engine.Transcribe(job.Audio, job.Audio.Length);
+                if (job.IsFinal)
+                {
+                    lastFinalPhrase = Math.Max(lastFinalPhrase, job.PhraseId);
+                    Timing?.Invoke(sw.Elapsed, TimeSpan.FromSeconds(job.Audio.Length / (double)Rate));
+                    if (text.Length > 0) Final?.Invoke(text);
+                    Draft?.Invoke("");
+                }
+                else if (job.PhraseId > lastFinalPhrase) Draft?.Invoke(text);
+            }
+            catch (Exception ex) { Problem?.Invoke(ex.Message); }
+        }
+    }
+
+    /// <summary>Stops the microphone and waits for the speech thread to finish, so the engine is never freed
+    /// while it is still reading a phrase.</summary>
+    public void Dispose()
+    {
+        Stop();
+        _disposed = true;
+        _draftSignal.Set();
+        if (Thread.CurrentThread != _worker) _worker.Join(TimeSpan.FromSeconds(30));
+    }
+}

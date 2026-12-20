@@ -1,0 +1,14 @@
+<Window x:Class="LiveScripture.OutputWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:LiveScripture"
+        Title="Live Scripture Output"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False"
+        Topmost="True" Focusable="False" Cursor="None"
+        Left="0" Top="0" Width="640" Height="360">
+    <!-- A 1920-wide design (height follows the projector's shape), scaled to the projector. -->
+    <Viewbox Stretch="Uniform">
+        <local:SlideView x:Name="Slide"/>
+    </Viewbox>
+</Window>

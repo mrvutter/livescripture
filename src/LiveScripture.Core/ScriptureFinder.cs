@@ -1,0 +1,174 @@
+namespace LiveScripture.Core;
+
+/// <summary>
+/// Glues the detectors to a running transcript. Feed it finished sentences (and, optionally, the
+/// still-changing draft) and it returns new suggestions, never repeating one shown in the last two minutes.
+/// </summary>
+public sealed class ScriptureFinder
+{
+    readonly ReferenceDetector _refs;
+    readonly QuoteMatcher? _quotes;
+    readonly KeywordMatcher? _keys;
+    readonly List<string[]> _lastFinals = new();   // the last two finished pieces of speech
+    readonly List<(string[] Words, int Final)> _sentences = new();   // their sentences, for the keyword search
+    int _finalNo;
+
+    static IEnumerable<string[]> Sentences(string text) =>
+        System.Text.RegularExpressions.Regex.Split(text, @"(?<=[.!?;])\s+")
+            .Select(SpokenText.Words).Where(w => w.Length > 0);
+
+    /// <summary>A find of the exact-wording search must share real words with the verse, not only runs of small words
+    /// ("and I went to the" once made Isaiah 8:3 out of "my wife and I went to the market").</summary>
+    (int Key, int ToVerse, double Score, int Matched)? Checked((int Key, int ToVerse, double Score, int Matched)? q, IReadOnlyList<string> heard)
+    {
+        if (q == null || _keys == null) return q;
+        var c = _keys.Coverage(q.Value.Key, heard);
+        return c.Matched >= 3 || c.Coverage >= 0.35 ? q : null;
+    }
+    readonly BibleLibrary _lib;
+    readonly Dictionary<string, DateTime> _recent = new();
+    readonly List<string> _wordTail = new();
+    string _textTail = "";
+    int _tailCount;
+    readonly HashSet<string> _named = new();   // verses named so far in the sentence being spoken (its drafts and its final)
+
+    public ScriptureFinder(BibleLibrary lib, QuoteMatcher? quotes, KeywordMatcher? keys = null)
+    {
+        _keys = keys;
+        _refs = new ReferenceDetector(lib.Reference);
+        _quotes = quotes;
+        _lib = lib;
+    }
+
+    public ScriptureRef? Context => _refs.Context;
+    public void SetContext(ScriptureRef r) => _refs.SetContext(r);
+
+    /// <summary>Call with each finished piece of transcript.</summary>
+    public List<Detection> OnFinal(string text)
+    {
+        // Keep the end of the previous sentence, so "...turn to Romans" + "eight twenty eight" still joins up.
+        var joined = (_textTail + " " + text).Trim();
+        var results = Filter(_refs.Detect(joined, oldTokens: _tailCount));
+        _named.Clear();   // the next sentence starts fresh: naming the same verse again counts again
+        var tailToks = SpokenText.Tokenize(joined);
+        _tailCount = Math.Min(10, tailToks.Count);
+        _textTail = string.Join(' ', tailToks.Skip(tailToks.Count - _tailCount));
+
+        bool quoted = false;
+        if (_quotes != null)
+        {
+            var newWords = SpokenText.Words(text);
+            _wordTail.AddRange(newWords);
+            if (_wordTail.Count > 60) _wordTail.RemoveRange(0, _wordTail.Count - 60);
+            // Newest words first (this sentence plus a little before it), then the longer memory.
+            var recent = _wordTail.Skip(Math.Max(0, _wordTail.Count - (newWords.Length + 12))).ToList();
+            var q = Checked(_quotes.Find(recent), recent);
+            var heard = recent;
+            if (q == null) { heard = _wordTail.ToList(); q = Checked(_quotes.Find(heard), heard); }
+            if (q != null)
+            {
+                var (b, c, v) = EwbBible.Unkey(q.Value.Key);
+                var r = new ScriptureRef(b, c, v, q.Value.ToVerse);
+                var d = new Detection(r, DetectionKind.Quoted, Math.Min(0.95, 0.5 + q.Value.Matched * 0.05), "") { HeardVersion = ClosestVersion(r, heard) };
+                if (Filter(new List<Detection> { d }).Count == 1) results.Add(d);
+                // Matched (new or already listed): forget those words so they can't hide the next quote.
+                _wordTail.Clear();
+                quoted = true;
+            }
+        }
+        // Not read word for word? Then the smart keyword search: the pastor's own wording, a paraphrase, or a quote
+        // the speech engine half-misheard. This sentence alone first, then with the sentence before it.
+        if (_keys != null)
+        {
+            _lastFinals.Add(SpokenText.Words(text));   // kept whole for the record of what was heard
+            _sentences.AddRange(Sentences(text).Select(x => (x, _finalNo)));
+            _finalNo++;
+            _sentences.RemoveAll(x => x.Final < _finalNo - 2);   // this piece of speech and the one before it
+            if (_sentences.Count > 8) _sentences.RemoveRange(0, _sentences.Count - 8);
+            if (_lastFinals.Count > 2) _lastFinals.RemoveAt(0);
+            if (quoted) { _lastFinals.Clear(); _sentences.Clear(); }
+            else
+            {
+                // Search each sentence, and runs of up to three sentences together, that include something just said:
+                // "Your going out is blessed. Your coming in is blessed." should not be drowned by the
+                // "In the name of Jesus Christ" said straight after. The strongest find wins.
+                KeywordHit? k = null;
+                for (int i = 0; i < _sentences.Count; i++)
+                    for (int len = 1; len <= 3 && i + len <= _sentences.Count; len++)
+                    {
+                        if (_sentences[i + len - 1].Final != _finalNo - 1) continue;   // nothing new in this run
+                        var words = _sentences.Skip(i).Take(len).SelectMany(x => x.Words).ToList();
+                        if (words.Count < 4) continue;
+                        if (_keys.Find(words) is { } hit && (k == null || KeywordMatcher.Strength(hit) > KeywordMatcher.Strength(k))) k = hit;
+                    }
+                if (k != null)
+                {
+                    var (b, c, v) = EwbBible.Unkey(k.Key);
+                    var d = new Detection(new ScriptureRef(b, c, v, v), DetectionKind.SoundsLike, Math.Min(0.8, 0.4 + 0.4 * k.Coverage), "")
+                    { HeardVersion = k.Version };
+                    if (Filter(new List<Detection> { d }).Count == 1) results.Add(d);
+                    _lastFinals.Clear(); _sentences.Clear();
+                }
+            }
+        }
+        return results;
+    }
+
+    /// <summary>Early look at the sentence still being spoken: spoken references only, so the card can appear sooner.</summary>
+    public List<Detection> OnDraft(string draft)
+    {
+        // Only full chapter-and-verse references: a half-heard "Romans eight" would otherwise make a second card.
+        // ...and never one that runs to the last word heard: "Romans eight twenty" may be about to become 8:28.
+        var hits = _refs.Detect((_textTail + " " + draft).Trim(), commit: false, oldTokens: _tailCount)
+            .Where(d => d.Kind != DetectionKind.Quoted && !d.Ref.WholeChapter && !d.AtEnd).ToList();
+        var keep = Filter(hits);
+        foreach (var d in keep) _refs.SetContext(d.Ref);
+        return keep;
+    }
+
+    List<Detection> Filter(List<Detection> ds)
+    {
+        var now = DateTime.UtcNow;
+        var keep = new List<Detection>();
+        foreach (var d in ds)
+        {
+            var k = d.Ref.Display;
+            if (d.GoesLive)
+            {
+                // Named out loud: always reported, once per sentence, even if it was quoted or named a minute ago.
+                // The pastor is calling for it now, and something else may be on the screen.
+                if (!_named.Add(k)) continue;
+                _recent[k] = now;
+                keep.Add(d);
+                continue;
+            }
+            if (_recent.TryGetValue(k, out var t) && now - t < TimeSpan.FromMinutes(2)) continue;
+            _recent[k] = now;
+            keep.Add(d);
+        }
+        return keep;
+    }
+
+    /// <summary>All versions are searched together; this says which one's wording the pastor was actually reading,
+    /// by counting the 3-word runs heard that appear in each version's text of that passage.
+    /// Returns null when two or more versions match equally well (e.g. KJV and NKJV often share wording).</summary>
+    public string? ClosestVersion(ScriptureRef r, IReadOnlyList<string> heardWords)
+    {
+        static IEnumerable<string> Runs(IReadOnlyList<string> w) { for (int i = 0; i + 2 < w.Count; i++) yield return w[i] + " " + w[i + 1] + " " + w[i + 2]; }
+        var heardRuns = Runs(heardWords).ToHashSet();
+        if (heardRuns.Count == 0) return null;
+        var scores = new List<(string Abbrev, int Hits)>();
+        foreach (var bible in _lib.Versions)
+        {
+            var sb = new System.Text.StringBuilder();
+            for (int v = r.VerseFrom; v <= Math.Max(r.VerseFrom, r.VerseTo); v++)
+                if (bible.GetVerseOrJoined(r.Book, r.Chapter, v) is { } got) sb.Append(got.Text).Append(' ');
+            var runs = Runs(SpokenText.Words(sb.ToString())).ToHashSet();
+            scores.Add((bible.Abbrev, heardRuns.Count(runs.Contains)));
+        }
+        var ordered = scores.OrderByDescending(x => x.Hits).ToList();
+        if (ordered.Count == 0 || ordered[0].Hits < 2) return null;
+        if (ordered.Count > 1 && ordered[1].Hits >= ordered[0].Hits) return null;
+        return ordered[0].Abbrev;
+    }
+}

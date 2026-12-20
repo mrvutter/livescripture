@@ -1,0 +1,39 @@
+namespace LiveScripture.Core;
+
+public sealed record ScriptureRef(int Book, int Chapter, int VerseFrom, int VerseTo)
+{
+    public bool WholeChapter => VerseFrom == 0;
+    public string Display
+    {
+        get
+        {
+            var b = Books.Get(Book).Name;
+            if (WholeChapter) return $"{b} {Chapter}";
+            return VerseTo > VerseFrom ? $"{b} {Chapter}:{VerseFrom}-{VerseTo}" : $"{b} {Chapter}:{VerseFrom}";
+        }
+    }
+    public override string ToString() => Display;
+}
+
+public enum DetectionKind { SaidReference, SameChapter, Quoted, SoundsLike }
+
+public sealed record Detection(ScriptureRef Ref, DetectionKind Kind, double Confidence, string Heard)
+{
+    /// <summary>The reference runs to the last word heard, so more numbers may still be coming ("Romans eight twenty…").</summary>
+    public bool AtEnd { get; init; }
+
+    /// <summary>For a quote: the version whose wording is closest to what was heard (null if several tie).</summary>
+    public string? HeardVersion { get; init; }
+
+    /// <summary>The pastor named this verse ("John three sixteen", "now verse seventeen"), so it may go straight to the
+    /// screen. A chapter on its own ("turn to Psalm 23") waits for the verse; quotes are the app's judgement and wait for a person.</summary>
+    public bool GoesLive => Kind is DetectionKind.SaidReference or DetectionKind.SameChapter && !Ref.WholeChapter;
+
+    public string KindLabel => Kind switch
+    {
+        DetectionKind.SaidReference => "said",
+        DetectionKind.SameChapter => "same chapter",
+        DetectionKind.Quoted => "quoted",
+        _ => "sounds like",
+    };
+}
