@@ -1,10 +1,10 @@
 ﻿# Makes the Microsoft Store package of Live Scripture: dist\LiveScripture.msix
 # Run BuildSetup.bat first. Microsoft signs the package after checking it, so people never see the "unknown publisher" warning.
-# Name, Publisher and PublisherDisplayName come from Partner Center: the app's page, Product management, Product identity.
+# The identity below is the one Partner Center gave this app (Product management, Product identity).
 param(
-  [string]$Name = "mrvutter.LiveScripture",
-  [string]$Publisher = "CN=00000000-0000-0000-0000-000000000000",
-  [string]$PublisherDisplayName = "mrvutter"
+  [string]$Name = "VutterLimited.LiveScripture",
+  [string]$Publisher = "CN=EC72E167-CD46-495B-A20B-1BC72F99083C",
+  [string]$PublisherDisplayName = "Vutter Limited"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot
