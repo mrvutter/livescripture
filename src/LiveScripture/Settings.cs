@@ -16,13 +16,15 @@ public sealed class Settings
     /// <summary>Verses the pastor names go straight to the screen. On unless switched off. (Named differently from the
     /// older "AutoShow", which was off by default, so an old settings file doesn't keep it off.)</summary>
     public bool AutoLive { get; set; } = true;
+    /// <summary>Dark, Light, or System (match Windows).</summary>
+    public string Appearance { get; set; } = "Dark";
     public bool SaveTranscript { get; set; } = true;
     public SlideStyle Style { get; set; } = new();
     /// <summary>1 = the projected font has been moved from the old standard (Segoe UI) to Tahoma. Done once, so a font
     /// chosen afterwards in Screen look, Segoe UI included, stays.</summary>
     public int LookVersion { get; set; }
 
-    static string FilePath => Path.Combine(App.DataDir, "settings.json");
+    internal static string FilePath => Path.Combine(App.DataDir, "settings.json");
 
     public static Settings Load()
     {

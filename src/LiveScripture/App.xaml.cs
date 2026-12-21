@@ -41,7 +41,9 @@ public partial class App : Application
         }) { IsBackground = true }.Start();
 
         base.OnStartup(e);
-        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((w, _) => DarkTitleBar((Window)w)));
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((w, _) => AppTheme.TitleBar((Window)w)));
+        // Test pictures are always dark, whatever this computer's operator chose, so they compare run to run.
+        AppTheme.Apply(e.Args.Length > 0 && e.Args[0] == "--snapshot" ? AppTheme.Dark : Settings.Load().Appearance);
         if (e.Args.Length >= 2 && e.Args[0] == "--snapshot" && Array.IndexOf(e.Args, "--speech") is int sp and > 0 && sp + 1 < e.Args.Length)
         {
             int mi = Array.IndexOf(e.Args, "--model");
@@ -73,25 +75,6 @@ public partial class App : Application
         {
             Directory.CreateDirectory(DataDir);
             File.AppendAllText(Path.Combine(DataDir, "error.log"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}\n\n");
-        }
-        catch { }
-    }
-
-    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
-    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-
-    /// <summary>Gives the window a dark title bar to match the app (Windows 10 2004+ / 11; ignored elsewhere).</summary>
-    static void DarkTitleBar(Window w)
-    {
-        try
-        {
-            var hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle;
-            int on = 1;
-            if (hwnd == IntPtr.Zero) return;
-            DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int));
-            int back = 0x141414, text = 0x9C9C9C;   // 0xBBGGRR: the window colour, so bar and window read as one piece (Windows 11)
-            DwmSetWindowAttribute(hwnd, 35, ref back, sizeof(int));
-            DwmSetWindowAttribute(hwnd, 36, ref text, sizeof(int));
         }
         catch { }
     }

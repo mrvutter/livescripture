@@ -22,7 +22,7 @@ public static class Rich
         foreach (var part in ((string?)e.NewValue ?? "").Split('\u0001'))
         {
             int end = part.IndexOf('\u0002');
-            if (end >= 0) t.Inlines.Add(new Run(part[..end]) { Foreground = Ui.B("Ref") });
+            if (end >= 0) t.Inlines.Add(Ui.Painted(new Run(part[..end]), "Ref"));
             if (end + 1 < part.Length) t.Inlines.Add(new Run(part[(end + 1)..]));
         }
     }));

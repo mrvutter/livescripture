@@ -34,11 +34,17 @@ Apps installed from the **Microsoft Store** never get that warning, because Micr
 3. From left to right:
    - **Transcript:** the pastor's words, grey while still being heard and white once final.
    - **Found / History:** verses named or read, newest on top, and what has been shown.
-   - **Find:** type `jn 3 16` or words from a verse, or browse by book and chapter. Click = preview, double-click = show.
+   - **Find:** type `jn 3 16` to go to the chapter, or words from a verse to list every verse that has them
+     (the exact phrase first, the words marked), each with **Open chapter**. Click = preview, double-click = show.
+   - **Book, chapter, verse:** type in the three boxes, `gen` Tab `10` Tab `32`, and the preview follows as you type.
+     Enter confirms, Enter again shows it. Space works like Tab; the lists still open with a click.
    - **Preview and Live**, then **SHOW**, **HIDE** and the arrows for the previous and next verse.
 4. **Auto-live** puts a named verse straight on the screen. Switch it off to approve every verse yourself.
 
 **Keys:** Down / Page Down = next verse, Up / Page Up = previous verse, Enter = show, Esc = hide, Ctrl+F = find.
+In a list of Find results, Up and Down move through the results (the preview only, never the screen).
+
+**Appearance:** Settings, Appearance: Dark, Light or Match Windows, for the operator's window. The projected verse keeps its own look.
 
 ## What it understands
 

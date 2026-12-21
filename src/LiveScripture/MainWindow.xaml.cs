@@ -17,6 +17,8 @@ namespace LiveScripture;
 static class Ui
 {
     public static Brush B(string name) => (Brush)Application.Current.FindResource("B." + name);
+    /// <summary>Text coloured by name, kept in step when the app switches between dark and light.</summary>
+    public static Run Painted(Run r, string name) { r.SetResourceReference(TextElement.ForegroundProperty, "B." + name); return r; }
 }
 
 public sealed class FoundItem
@@ -114,6 +116,9 @@ public partial class MainWindow : Window
         Width = Math.Min(Width, SystemParameters.WorkArea.Width); Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         FoundList.ItemsSource = _found;
         HistoryList.ItemsSource = _history;
+        SetUpGoTo();
+        AppTheme.Changed += OnThemeChanged;
+        Closed += (_, _) => AppTheme.Changed -= OnThemeChanged;
         if (BibleLibrary.IgnoreInstalled) _s.BibleFolder = null;   // fresh-install test: ignore any folder this computer's settings name
 
         foreach (var (abbrev, _) in BibleLibrary.Wanted)
@@ -136,6 +141,7 @@ public partial class MainWindow : Window
 
         FullRadio.IsChecked = !_s.LowerThird; LowerRadio.IsChecked = _s.LowerThird;
         TopCheck.IsChecked = _s.KeepOnTop; AutoCheck.IsChecked = _s.AutoLive; SaveCheck.IsChecked = _s.SaveTranscript;
+        ShowAppearance();
         foreach (var b in Books.All) BookBox.Items.Add(b.Name);
         RefreshScreens();
         ApplyAspect();
@@ -307,7 +313,7 @@ public partial class MainWindow : Window
         TranscriptText.Inlines.Clear();
         TranscriptEmpty.Visibility = _transcript.Length == 0 && _draft.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         TranscriptText.Inlines.Add(new Run(_transcript.ToString()));
-        if (_draft.Length > 0) TranscriptText.Inlines.Add(new Run(_draft) { Foreground = Ui.B("Muted"), FontStyle = FontStyles.Italic });
+        if (_draft.Length > 0) TranscriptText.Inlines.Add(Ui.Painted(new Run(_draft) { FontStyle = FontStyles.Italic }, "Muted"));
         TranscriptScroll.ScrollToEnd();
     }
 
@@ -356,7 +362,7 @@ public partial class MainWindow : Window
     void Found_Selected(object sender, SelectionChangedEventArgs e)
     {
         if (_syncing || FoundList.SelectedItem is not FoundItem f) return;
-        Deselect(HistoryList);
+        Deselect(HistoryList); Deselect(ResultsList);
         // A read-aloud verse opens in the version whose wording the pastor used (if one stood out).
         _selVersion = f.Detection.HeardVersion is { } hv && _lib?[hv] != null ? hv : null;
         Select(f.Detection.Ref, f.Tag);
@@ -367,7 +373,7 @@ public partial class MainWindow : Window
     void History_Selected(object sender, SelectionChangedEventArgs e)
     {
         if (_syncing || HistoryList.SelectedItem is not HistoryItem h) return;
-        Deselect(FoundList);
+        Deselect(FoundList); Deselect(ResultsList);
         _selVersion = _lib?[h.Version] != null ? h.Version : null;
         Select(h.Ref, $"Shown earlier, at {h.Time}");
     }
@@ -382,6 +388,7 @@ public partial class MainWindow : Window
             case FoundItem f: FoundList.SelectedItem = f; break;
             case HistoryItem h: HistoryList.SelectedItem = h; break;
             case VerseRow v: VerseList.SelectedItem = v; break;
+            case ResultItem r: ResultsList.SelectedItem = r; ShowByHand(); FocusResult(); return;
             default: return;
         }
         ShowByHand();
@@ -394,7 +401,7 @@ public partial class MainWindow : Window
 
     /// <summary>Takes the highlight off a card once the preview has moved on, so clicking that card again brings it back.</summary>
     void Deselect(ListBox list) { bool was = _syncing; _syncing = true; list.SelectedIndex = -1; _syncing = was; }
-    void DeselectCards() { Deselect(FoundList); Deselect(HistoryList); }
+    void DeselectCards() { Deselect(FoundList); Deselect(HistoryList); Deselect(ResultsList); }
 
     // ---------------- The chapter in order ----------------
 
@@ -412,11 +419,11 @@ public partial class MainWindow : Window
                 var reference = _lib!.Reference ?? b;
                 if (_browsing.Book != book || ChapterBox.Items.Count == 0)
                 {
-                    BookBox.SelectedIndex = book - 1;
+                    if (_typing != BookBox) BookBox.SelectedIndex = book - 1;
                     ChapterBox.Items.Clear();
                     for (int c = 1; c <= reference.ChapterCount(book); c++) ChapterBox.Items.Add(c);
                 }
-                ChapterBox.SelectedIndex = ch - 1;
+                if (_typing != ChapterBox) ChapterBox.SelectedIndex = ch - 1;
                 _browsing = (book, ch, b.Abbrev);
                 _rows = new List<VerseRow>();
                 int n = Math.Max(reference.VerseCountIn(book, ch), b.VerseCountIn(book, ch));
@@ -428,6 +435,7 @@ public partial class MainWindow : Window
                 }
                 bool hadKeys = VerseList.IsKeyboardFocusWithin;
                 VerseList.ItemsSource = _rows;
+                RefillVerseBox();
                 if (hadKeys) VerseList.Focus();
             }
             bool liveHere = _onScreen && _onAir is { } a && a.Book == book && a.Chapter == ch;
@@ -451,6 +459,7 @@ public partial class MainWindow : Window
             }
         }
         finally { _syncing = was; }
+        ShowGoToTexts();
     }
 
     void Verse_Selected(object sender, SelectionChangedEventArgs e)
@@ -463,12 +472,13 @@ public partial class MainWindow : Window
 
     void Verse_DoubleClick(object sender, MouseButtonEventArgs e) { if (OnItem(sender, e)) ShowByHand(); }
 
-    void Book_Changed(object sender, SelectionChangedEventArgs e) { if (!_syncing && BookBox.SelectedIndex >= 0) Browse(BookBox.SelectedIndex + 1, 1); }
-    void Chapter_Changed(object sender, SelectionChangedEventArgs e) { if (!_syncing && ChapterBox.SelectedIndex >= 0) Browse(_browsing.Book, ChapterBox.SelectedIndex + 1); }
+    void Book_Changed(object sender, SelectionChangedEventArgs e) { if (!_syncing && _typing != BookBox && BookBox.SelectedIndex >= 0) Browse(BookBox.SelectedIndex + 1, 1); }
+    void Chapter_Changed(object sender, SelectionChangedEventArgs e) { if (!_syncing && _typing != ChapterBox && ChapterBox.SelectedIndex >= 0) Browse(_browsing.Book, ChapterBox.SelectedIndex + 1); }
 
     void Browse(int book, int chapter)
     {
         if (_lib == null) return;
+        OpenResults(false);   // choosing a book or chapter brings the chapter back
         DeselectCards();
         Select(new ScriptureRef(book, chapter, 1, 1), "");
     }
@@ -488,6 +498,7 @@ public partial class MainWindow : Window
 
     void Select(ScriptureRef r, string why)
     {
+        ++_searchGen;   // something was picked: a word search still running must not take the preview over afterwards
         _sel = r.WholeChapter ? r with { VerseFrom = 1, VerseTo = 1 } : r;
         _selWhy = r.WholeChapter ? why + " — chapter only, starting at verse 1" : why;
         RenderSelected();
@@ -526,7 +537,7 @@ public partial class MainWindow : Window
     }
 
     // After a click the keys carry on from the verse list, so the arrows and Enter keep working.
-    void Show_Click(object sender, RoutedEventArgs e) { ShowByHand(); VerseList.Focus(); }
+    void Show_Click(object sender, RoutedEventArgs e) { ShowByHand(); KeysBack(); }
 
     void ToggleShow() { if (SelectedIsOnAir) ClearScreen(); else ShowByHand(); }
 
@@ -594,20 +605,20 @@ public partial class MainWindow : Window
         {
             OnAirText.Text = $"{(_hereOnly ? "Live here only" : "On screen")}: {_onAir.Display} ({_onAirVersion})";
             LiveHead.Text = _hereOnly ? "Live here only" : "Live";
-            OnAirBadge.Background = Ui.B("LiveSoft");
-            OnAirDot.Fill = Ui.B("Stop"); OnAirText.Foreground = Ui.B("LiveText");
+            OnAirBadge.SetResourceReference(Border.BackgroundProperty, "B.LiveSoft");
+            OnAirDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "B.Stop"); OnAirText.SetResourceReference(TextBlock.ForegroundProperty, "B.LiveText");
             LiveRef.Text = $"{_onAir.Display}  ({_onAirVersion})";
-            LiveRef.Foreground = Ui.B("LiveText"); LiveFrame.BorderBrush = Ui.B("Stop");
+            LiveRef.SetResourceReference(TextBlock.ForegroundProperty, "B.LiveText"); LiveFrame.SetResourceReference(Border.BorderBrushProperty, "B.Stop");
         }
         else
         {
             OnAirText.Text = "Nothing on the screen";
             OnAirBadge.Background = Brushes.Transparent;
-            OnAirDot.Fill = Ui.B("LineStrong"); OnAirText.Foreground = Ui.B("Muted");
+            OnAirDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "B.LineStrong"); OnAirText.SetResourceReference(TextBlock.ForegroundProperty, "B.Muted");
             LiveHead.Text = "Live";
             LiveRef.Text = "Nothing on the screen";
-            LiveRef.Foreground = Ui.B("Muted");
-            LiveFrame.BorderBrush = Ui.B("LineStrong");
+            LiveRef.SetResourceReference(TextBlock.ForegroundProperty, "B.Muted");
+            LiveFrame.SetResourceReference(Border.BorderBrushProperty, "B.LineStrong");
         }
         KeepAwake();
         SyncBrowse();
@@ -642,8 +653,10 @@ public partial class MainWindow : Window
         LiveSlide.SetAspect(sz.Width, sz.Height);
     }
 
-    void Prev_Click(object sender, RoutedEventArgs e) { Step(-1); VerseList.Focus(); }
-    void Next_Click(object sender, RoutedEventArgs e) { Step(+1); VerseList.Focus(); }
+    void Prev_Click(object sender, RoutedEventArgs e) { Step(-1); KeysBack(); }
+    void Next_Click(object sender, RoutedEventArgs e) { Step(+1); KeysBack(); }
+    /// <summary>After a button, the keys go back to the list being worked: the search results or the chapter.</summary>
+    void KeysBack() { if (ResultsOpen) FocusResult(); else VerseList.Focus(); }
 
     /// <summary>Moves one verse on (pastors usually read straight through), crossing into the next chapter if needed.
     /// If the passage being stepped is the one on the screen, the screen follows.</summary>
@@ -651,6 +664,7 @@ public partial class MainWindow : Window
     {
         var b = _lib?.Reference;
         if (_sel == null || b == null) return;
+        if (StepResults(dir)) return;   // moving through search results: the preview only, never the screen
         bool wasOnAir = _onScreen && _onAir == _sel;
         int book = _sel.Book, ch = _sel.Chapter, v = dir > 0 ? _sel.VerseTo + 1 : _sel.VerseFrom - 1;
         if (v > b.VerseCountIn(book, ch)) { if (ch < b.ChapterCount(book)) { ch++; v = 1; } else return; }
@@ -675,6 +689,8 @@ public partial class MainWindow : Window
             FoundList.Items.Refresh();
         }
         RenderSelected();
+        // search again in this version (also when the first search is still running), keeping the verse being previewed
+        if ((ResultsOpen || _searching) && SearchBox.Text.Trim() is { Length: > 0 } q) StartWordSearch(q, focusList: false, keep: _sel);
         // Changing version on purpose also changes the version of what is on the screen (same verse).
         if (_onScreen && _lib?[abbrev] != null) { _onAirVersion = abbrev; RenderOnAir(); }
         if (!_testMode) _s.Save();
@@ -682,48 +698,15 @@ public partial class MainWindow : Window
 
     // ---------------- Typed search ----------------
 
-    void Search_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) { Find(); e.Handled = true; } }
-    void Search_Changed(object sender, TextChangedEventArgs e) => SearchClear.Visibility = SearchBox.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    void Search_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) { if (!e.IsRepeat) Find(); e.Handled = true; } }   // a held Enter searches once
+    void Search_Changed(object sender, TextChangedEventArgs e)
+    {
+        SearchClear.Visibility = SearchBox.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (SearchBox.Text.Length == 0) OpenResults(false);   // clearing the search brings the chapter back, and stops one still running
+    }
     void SearchClear_Click(object sender, RoutedEventArgs e) { SearchBox.Clear(); FindNote.Text = ""; SearchBox.Focus(); }
 
-    void Find()
-    {
-        var q = SearchBox.Text.Trim();
-        if (q.Length == 0 || _lib == null) return;
-        var det = new ReferenceDetector(_lib.Reference).Detect(q);
-        void Found(ScriptureRef r, string note, string? version = null)
-        {
-            DeselectCards();
-            _selVersion = version;
-            Select(r, "");
-            FindNote.Text = note;
-            VerseList.Focus();   // so Enter shows it and the arrows move on
-        }
-        if (det.Count > 0) { Found(det[0].Ref, "Enter shows it, the arrows move verse by verse"); return; }
-        if (_quotes != null)
-        {
-            var hit = _quotes.Find(SpokenText.Words(q));
-            if (hit != null)
-            {
-                var (bk, c, v) = BibleVersion.Unkey(hit.Value.Key);
-                Found(new ScriptureRef(bk, c, v, hit.Value.ToVerse), "Found from the words typed");
-                return;
-            }
-        }
-        if (_keys != null)
-        {
-            var list = _keys.Suggest(SpokenText.Words(q), 12);
-            if (list.Count > 0 && list[0].Matched >= 2)
-            {
-                var refs = list.Where(h => h.Matched >= 2).Take(4).Select(h => { var (bk, c, v) = BibleVersion.Unkey(h.Key); return new ScriptureRef(bk, c, v, v); }).ToList();
-                var others = refs.Skip(1).Select(r => r.Display).ToList();
-                Found(refs[0], "Best match for the words typed" + (others.Count > 0 ? ". Also: " + string.Join(", ", others) : ""),
-                    list[0].Version is { } kv && _lib[kv] != null ? kv : null);
-                return;
-            }
-        }
-        FindNote.Text = "Not found. Try a reference like “jn 3 16” or “Romans 8:28”, or more words from the verse.";
-    }
+    void Find() => _ = FindAsync();
 
     // ---------------- Keys ----------------
 
@@ -738,7 +721,15 @@ public partial class MainWindow : Window
         }
         if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; return; }
         if (Keyboard.FocusedElement is ComboBoxItem) return;   // a list is open: Esc closes it, the arrows move in it
-        if (Keyboard.FocusedElement is TextBox or ComboBox) { if (e.Key == Key.Escape) { ClearScreen(); e.Handled = true; } return; }
+        if (Keyboard.FocusedElement is TextBox or ComboBox)
+        {
+            if (e.Key != Key.Escape) return;
+            if (SearchBox.IsKeyboardFocused && SearchBox.Text.Length > 0) { SearchBox.Clear(); FindNote.Text = ""; }   // Esc in the search box clears it
+            else if (new[] { BookBox, ChapterBox, VerseBox }.FirstOrDefault(c => c.IsDropDownOpen) is { } open) open.IsDropDownOpen = false;
+            else ClearScreen();
+            e.Handled = true;
+            return;
+        }
         switch (e.Key)
         {
             case Key.Escape: ClearScreen(); e.Handled = true; break;
@@ -839,6 +830,18 @@ public partial class MainWindow : Window
         if (_onScreen) RenderOnAir();
     }
 
+    /// <summary>Dark, Light or Match Windows: applied at once and remembered.</summary>
+    void Appearance_Click(object sender, RoutedEventArgs e)
+    {
+        _s.Appearance = (string)((FrameworkElement)sender).Tag;
+        ShowAppearance();
+        AppTheme.Apply(_s.Appearance);
+        if (!_testMode) _s.Save();
+    }
+    /// <summary>The found and shown lists colour their icons by code: draw them again in the new colours.</summary>
+    void OnThemeChanged() { FoundList.Items.Refresh(); HistoryList.Items.Refresh(); }
+    void ShowAppearance() { foreach (ToggleButton b in AppearancePanel.Children) b.IsChecked = (string)b.Tag == _s.Appearance; }
+
     // ---------------- Test mode: renders pictures off-screen, no speech engine, nothing on any display ----------------
 
     /// <summary>What someone sees on a new install (KJV only), then after Add Bibles, then after a restart.</summary>
@@ -927,6 +930,9 @@ public partial class MainWindow : Window
         Width = w0; Height = h0;
         await Task.Delay(300);
         OperatorChecks(dir);
+        await GoToChecksAsync(dir);
+        await FindChecksAsync(dir);
+        await ThemeChecksAsync(dir);
         await Task.Delay(300);
         Save(this, Path.Combine(dir, "operator-live-in-list.png"));
         ClearScreen(); await Task.Delay(200);
@@ -1001,7 +1007,6 @@ public partial class MainWindow : Window
         SetVersion(v);
         BookBox.SelectedIndex = 18; ChapterBox.SelectedIndex = 22; Is("browse by book and chapter", $"{_sel!.Display}, {_rows.Count} verses; live {Live()}", $"Psalms 23:1, 6 verses; live John 3:18 {v}");
         SearchBox.Text = "rom 8 28"; Find(); Is("Find by reference", $"{_sel!.Display} ring {Rings()}", "Romans 8:28 ring 28");
-        SearchBox.Text = "zzqx"; Find(); Is("Find with nonsense keeps the preview", _sel!.Display + " " + FindNote.Text.StartsWith("Not found"), "Romans 8:28 True");
         _s.AutoLive = false; OnFinal("Turn to Genesis one verse one."); Is("Auto-live off: waits for a click", Live(), $"John 3:18 {v}"); _s.AutoLive = true;
         ClearScreen(); _testOneScreen = true;
         OnFinal("Please open Ephesians two verse eight."); Is("one screen: goes live in the window only", $"{Live()} here only {_hereOnly}, SHOW lit {ShowButton.IsEnabled}", $"Ephesians 2:8 {v} here only True, SHOW lit True");
