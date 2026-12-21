@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
 using LiveScripture.Core;
 using LiveScripture.Speech;
 
@@ -9,7 +10,9 @@ namespace LiveScripture;
 /// <summary>Test modes for the speech model, with no microphone and no real download:
 ///  --snapshot dir --speech clip.wav [--model name]   loads the model the app would pick, reads the clip, writes speech.txt
 ///  --snapshot dir --get-model url size sha256        runs "Get the most accurate listening file" against a test server,
-///                                                    saving into the test folder only, and writes get-model.txt and pictures</summary>
+///                                                    saving into the test folder only, and writes get-model.txt and pictures
+///  --snapshot dir --splash [second-model-file]       pictures of the loading screen, and checks that the voice model is loaded
+///                                                    once and shared, so Start listening finds it ready (no microphone opened)</summary>
 public partial class MainWindow
 {
     public static void SpeechTest(string dir, string wav, string? only)
@@ -70,5 +73,63 @@ public partial class MainWindow
         log.Add("after: " + string.Join(" ; ", ModelBox.Items.Cast<object>()) + " | chosen: " + ModelBox.SelectedItem);
         log.Add("files: " + string.Join(", ", Directory.GetFiles(Path.Combine(dir, "models")).Select(Path.GetFileName)));
         File.WriteAllLines(Path.Combine(dir, "get-model.txt"), log);
+    }
+
+    public async Task SplashTestAsync(string dir, string? secondModel)
+    {
+        _testMode = true;
+        Directory.CreateDirectory(dir);
+        var log = new List<string>();
+        int fails = 0;
+        void Is(string what, bool ok, string detail = "") { if (!ok) fails++; log.Add($"{(ok ? "PASS" : "FAIL")}  {what}{(detail.Length > 0 ? "  (" + detail + ")" : "")}"); }
+
+        // Pictures, dark and light, with the bar caught part-way along.
+        foreach (var look in new[] { AppTheme.Dark, AppTheme.Light })
+        {
+            AppTheme.Apply(look);
+            var sp = new SplashWindow { Left = -32000, Top = -32000, ShowInTaskbar = false, ShowActivated = false };
+            sp.Show();
+            sp.Say("Loading the voice model…");
+            await Task.Delay(500);
+            var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(sp.ActualWidth * 2), (int)(sp.ActualHeight * 2), 192, 192, System.Windows.Media.PixelFormats.Pbgra32);
+            rtb.Render((Visual)sp.Content);
+            var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+            using (var fs = File.Create(Path.Combine(dir, $"splash-{look.ToLowerInvariant()}.png"))) enc.Save(fs);
+            sp.Close();
+        }
+        AppTheme.Apply(AppTheme.Dark);
+
+        if (ModelBox.SelectedItem is not SpeechModel model) { Is("a voice model is offered", false, "none found"); File.WriteAllLines(Path.Combine(dir, "splash-checks.txt"), log); return; }
+        var t = Stopwatch.StartNew();
+        var first = PrepareVoice()!;
+        Is("the loading screen starts the load without waiting on the screen", !first.IsCompleted, $"{t.ElapsedMilliseconds} ms to return");
+        var again = EngineFor(model.Path);
+        Is("asking again while it loads shares the same load", ReferenceEquals(first, again));
+        var engine = await (Task<SpeechEngine>)first;
+        log.Add($"INFO  loading the voice model ({Path.GetFileName(model.Path)}) took {t.Elapsed.TotalSeconds:F1} s on '{engine.Backend}'");
+
+        t.Restart();
+        var atClick = EngineFor(model.Path);
+        Is("Start listening then finds it ready at once", atClick.IsCompletedSuccessfully && t.ElapsedMilliseconds < 50, $"{t.ElapsedMilliseconds} ms");
+        Is("and it is the same loaded model, not a second copy", ReferenceEquals(await atClick, engine) && engine.IsOpen);
+        var text = await Task.Run(() => engine.Transcribe(new float[16000], 16000));
+        Is("the loaded model can be used", text != null);
+
+        // A file that is not there fails, and the next request with the real file loads it again.
+        var bad = EngineFor(Path.Combine(dir, "no-such-model.gguf"));
+        try { await bad; Is("a missing file is refused", false); } catch (Exception ex) { Is("a missing file is refused", true, ex.Message); }
+        var back = EngineFor(model.Path);
+        Is("after a failure the real file loads again", !back.IsCompleted);
+        try { await back; Is("…and is ready", back.IsCompletedSuccessfully); } catch (Exception ex) { Is("…and is ready", false, ex.Message); }
+
+        if (secondModel != null && File.Exists(secondModel))
+        {
+            var a = await EngineFor(model.Path);
+            var b = await EngineFor(secondModel);
+            Is("choosing another model loads it", !ReferenceEquals(a, b));
+            Is("and the one before is closed", !a.IsOpen && b.IsOpen);
+        }
+        File.WriteAllLines(Path.Combine(dir, "splash-checks.txt"), log.Append($"{(fails == 0 ? "ALL PASS" : fails + " FAILED")}"));
     }
 }

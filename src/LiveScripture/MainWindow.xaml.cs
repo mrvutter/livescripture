@@ -86,8 +86,9 @@ public partial class MainWindow : Window
     QuoteMatcher? _quotes;
     KeywordMatcher? _keys;
     ScriptureFinder? _finder;
-    SpeechEngine? _engine;
-    string? _engineModel;
+    Task<SpeechEngine>? _engineTask;   // the one voice-model load: shared by the loading screen and Start listening
+    string? _engineTaskPath;
+    volatile bool _closed;
     LiveTranscriber? _live;
     bool _listening, _loadingEngine;
     readonly OutputWindow _output = new();
@@ -151,7 +152,7 @@ public partial class MainWindow : Window
 
         PreviewKeyDown += OnKey;
         SizeChanged += (_, _) => FitToWidth();
-        Closing += (_, _) => { _getModel?.Cancel(); if (!_testMode) { _s.Save(); SaveNotesNow(); } _live?.Dispose(); _output.Close(); _engine?.Dispose(); };
+        Closing += (_, _) => { _getModel?.Cancel(); if (!_testMode) { _s.Save(); SaveNotesNow(); } _live?.Dispose(); _output.Close(); _closed = true; if (_engineTask is { IsCompletedSuccessfully: true } et) et.Result.Dispose(); };
         Loaded += async (_, _) => await LoadBiblesAsync();
     }
 
@@ -238,30 +239,29 @@ public partial class MainWindow : Window
         if (ModelBox.SelectedItem is not SpeechModel model) { StatusText.Text = "No speech model found. Choose one in Settings (the gear, top right)."; return; }
         if (MicBox.Items.Count == 0 || LiveTranscriber.Microphones().Count == 0) { StatusText.Text = "No microphone found."; return; }
 
-        if (_engine == null || _engineModel != model.Path)
+        SpeechEngine engine;
+        var load = EngineFor(model.Path);
+        _loadingEngine = true;
+        try
         {
-            _loadingEngine = true;
-            ListenButton.IsEnabled = false;
-            ListenText.Text = "Getting ready…";
-            StatusText.Text = "Loading the speech model… (10–30 seconds the first time)";
-            try
+            if (!load.IsCompleted)
             {
-                _live?.Dispose(); _live = null;
-                _engine?.Dispose(); _engine = null;
-                _engine = await Task.Run(() => SpeechEngine.Load(model.Path));
-                _engineModel = model.Path;
+                ListenButton.IsEnabled = false;
+                ListenText.Text = "Getting ready…";
+                StatusText.Text = "Loading the speech model… (10–30 seconds the first time)";
             }
-            catch (Exception ex)
-            {
-                App.Log(ex);
-                StatusText.Text = ex.Message;
-                return;
-            }
-            finally { _loadingEngine = false; ListenButton.IsEnabled = true; ShowListening(); }
+            engine = await load;
         }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            StatusText.Text = ex.Message;
+            return;
+        }
+        finally { _loadingEngine = false; ListenButton.IsEnabled = true; ShowListening(); }
 
         _live?.Dispose();
-        _live = new LiveTranscriber(_engine);
+        _live = new LiveTranscriber(engine);
         _live.Draft += t => Dispatcher.BeginInvoke(() => OnDraft(t));
         _live.Final += t => Dispatcher.BeginInvoke(() => OnFinal(t));
         _live.Level += l => Dispatcher.BeginInvoke(() => LevelBar.Value = l);
@@ -274,8 +274,40 @@ public partial class MainWindow : Window
 
         _listening = true;
         ShowListening();
-        StatusText.Text = $"Listening on {(_engine.Backend.Contains("cpu", StringComparison.OrdinalIgnoreCase) ? "the processor" : "the graphics card")}";
+        StatusText.Text = $"Listening on {(engine.Backend.Contains("cpu", StringComparison.OrdinalIgnoreCase) ? "the processor" : "the graphics card")}";
     }
+
+    /// <summary>
+    /// The voice model for this file, loaded once and shared: the loading screen starts it, and Start listening then
+    /// finds it ready. Asking again while it loads waits for the same load; a different file waits for the one in
+    /// progress, closes it and loads the new one, so two models are never loading at once.
+    /// </summary>
+    Task<SpeechEngine> EngineFor(string path)
+    {
+        if (_engineTask != null && _engineTaskPath == path && !_engineTask.IsFaulted && !_engineTask.IsCanceled) return _engineTask;
+        var previous = _engineTask;
+        _engineTaskPath = path;
+        return _engineTask = SwapEngineAsync(previous, path);
+    }
+
+    async Task<SpeechEngine> SwapEngineAsync(Task<SpeechEngine>? previous, string path)
+    {
+        if (previous != null)
+        {
+            SpeechEngine? old = null;
+            try { old = await previous; } catch { }   // a failed earlier load has nothing to close; its error was already logged
+            if (old != null) { _live?.Dispose(); _live = null; old.Dispose(); }
+        }
+        return await Task.Run(() =>
+        {
+            var e = SpeechEngine.Load(path);
+            if (_closed) { e.Dispose(); throw new OperationCanceledException("The app closed while the voice model was loading."); }
+            return e;
+        });
+    }
+
+    /// <summary>Starts loading the chosen voice model, for the loading screen. Null when there is no model to load.</summary>
+    public Task? PrepareVoice() => ModelBox.SelectedItem is SpeechModel m ? EngineFor(m.Path) : null;
 
     void StopListening()
     {

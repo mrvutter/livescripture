@@ -62,6 +62,7 @@ public sealed class SpeechEngine : IDisposable
     bool _useParams;
 
     public string Backend { get; private set; } = "";
+    public bool IsOpen => _session != IntPtr.Zero;
     public string Arch { get; private set; } = "";
     public bool UsesContextHint { get; private set; }
 

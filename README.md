@@ -29,7 +29,7 @@ Apps installed from the **Microsoft Store** never get that warning, because Micr
 
 ## On Sunday
 
-1. Open the app. The Bibles load by themselves in a few seconds.
+1. Open the app. A small loading window gets the voice model ready first (a few seconds; up to half a minute on a slower computer), so listening starts the moment you press the button. The Bibles then load by themselves in a few seconds.
 2. Pick the microphone and press **Start listening**.
 3. From left to right:
    - **Transcript:** the pastor's words, grey while still being heard and white once final.
