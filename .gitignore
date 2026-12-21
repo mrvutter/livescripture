@@ -9,3 +9,5 @@ Models/
 publish/
 publish-store/
 *.msix
+*.lsb
+!src/LiveScripture/Bibles/KJV.lsb

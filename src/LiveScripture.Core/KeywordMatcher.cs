@@ -23,11 +23,11 @@ public sealed class KeywordMatcher
     ulong[] _pairKey = Array.Empty<ulong>();          // (word id, word id) of key words next to each other, or one apart
     int[] _pairVerse = Array.Empty<int>();             // ...and the verse they occur in, aligned with _pairKey
     double _avgLen;
-    List<EwbBible> _bibles = new();
+    List<BibleVersion> _bibles = new();
     public int VerseCount => _len.Count;
     public int Terms => _termId.Count;
 
-    public static KeywordMatcher Build(IEnumerable<EwbBible> versions)
+    public static KeywordMatcher Build(IEnumerable<BibleVersion> versions)
     {
         var m = new KeywordMatcher();
         m._bibles = versions.ToList();
@@ -213,7 +213,7 @@ public sealed class KeywordMatcher
 
     KeywordHit Judge(KeywordHit h, HashSet<int> heard)
     {
-        var (b, c, v) = EwbBible.Unkey(h.Key);
+        var (b, c, v) = BibleVersion.Unkey(h.Key);
         double bestCov = 0; int bestMatched = 0; string? version = null; bool tie = false;
         foreach (var bible in _bibles)
         {

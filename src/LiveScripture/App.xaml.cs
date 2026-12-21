@@ -43,7 +43,10 @@ public partial class App : Application
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((w, _) => DarkTitleBar((Window)w)));
         if (e.Args.Length >= 2 && e.Args[0] == "--snapshot")
         {
-            LiveScripture.Core.BibleLibrary.IgnoreInstalled = e.Args.Contains("--no-bibles");
+            // Tests never write into the real Bibles folder: a fresh-install test keeps its copies in its own folder, others keep none.
+            bool fresh = e.Args.Contains("--no-bibles");
+            LiveScripture.Core.BibleLibrary.IgnoreInstalled = fresh;
+            LiveScripture.Core.BibleLibrary.StoreFolder = fresh ? System.IO.Path.Combine(e.Args[1], "bible-store") : null;
             // Test mode: off-screen, never focused, closes itself.
             var w = new MainWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000, ShowInTaskbar = false, ShowActivated = false };
             w.Show();

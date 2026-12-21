@@ -7,11 +7,11 @@ namespace LiveScripture.Core;
 /// </summary>
 public sealed class ReferenceDetector
 {
-    readonly EwbBible? _limits;   // chapter/verse counts, to throw away impossible references
+    readonly BibleVersion? _limits;   // chapter/verse counts, to throw away impossible references
     public ScriptureRef? Context { get; private set; }
     DateTime _contextAt;
 
-    public ReferenceDetector(EwbBible? limits) { _limits = limits; }
+    public ReferenceDetector(BibleVersion? limits) { _limits = limits; }
 
     public void SetContext(ScriptureRef r) { Context = r; _contextAt = DateTime.UtcNow; }
 

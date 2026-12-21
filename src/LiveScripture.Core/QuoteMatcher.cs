@@ -11,7 +11,7 @@ public sealed class QuoteMatcher
     int[] _verse = Array.Empty<int>();   // verse key (book<<16|chapter<<8|verse), aligned with _hash
     public int Entries => _hash.Length;
 
-    public static QuoteMatcher Build(IEnumerable<EwbBible> versions)
+    public static QuoteMatcher Build(IEnumerable<BibleVersion> versions)
     {
         var pairs = new List<(ulong H, int K)>(7_000_000);
         foreach (var bible in versions)

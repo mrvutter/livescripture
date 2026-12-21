@@ -114,6 +114,7 @@ public partial class MainWindow : Window
         Width = Math.Min(Width, SystemParameters.WorkArea.Width); Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         FoundList.ItemsSource = _found;
         HistoryList.ItemsSource = _history;
+        if (BibleLibrary.IgnoreInstalled) _s.BibleFolder = null;   // fresh-install test: ignore any folder this computer's settings name
 
         foreach (var (abbrev, _) in BibleLibrary.Wanted)
         {
@@ -156,14 +157,18 @@ public partial class MainWindow : Window
             var lib = await Task.Run(() => BibleLibrary.LoadDefault(_s.BibleFolder));
             _lib = lib;
             foreach (ToggleButton b in VersionPanel.Children)
+            {
                 b.IsEnabled = lib[(string)b.Tag] != null;
+                ToolTipService.SetShowOnDisabled(b, true);
+                b.ToolTip = b.IsEnabled ? null : $"{b.Tag} is not on this computer yet. Add it in Settings (the gear), under Bibles.";
+            }
             if (lib[_s.Version] == null && lib.Versions.Count > 0) SetVersion(lib.Versions[0].Abbrev);
             _finder = new ScriptureFinder(lib, null);
             SyncBrowse();
             if (lib.Versions.Count == 0)
             {
-                StatusText.Text = "No Bibles found on this computer. Open Settings (the gear) to choose the folder they are in.";
-                InfoText.Text = "No Bibles found on this computer. Choose the folder that holds your Bible files (their names end in .ewb).";
+                StatusText.Text = "No Bibles found. Open Settings (the gear) and press Add Bibles.";
+                InfoText.Text = "No Bibles found. Press Add Bibles and choose the folder that holds your church's Bible files.";
                 return;
             }
             StatusText.Text = $"Bibles ready: {string.Join(", ", lib.Versions.Select(v => v.Abbrev))}. Getting quote recognition ready…";
@@ -175,18 +180,26 @@ public partial class MainWindow : Window
             _quotes = quotesTask.Result;
             _finder = new ScriptureFinder(lib, _quotes, _keys);
             StatusText.Text = _listening ? StatusText.Text : "Ready. Press Start listening when the sermon begins.";
-            InfoText.Text = $"{string.Join(", ", lib.Versions.Select(v => v.Abbrev))} — read from {(_s.BibleFolder != null ? _s.BibleFolder : "the Bibles already on this computer")}. Never copied or sent anywhere."
-                + (lib.Problems.Count > 0 ? "  Not loaded: " + string.Join("; ", lib.Problems) : "");
+            InfoText.Text = BiblesInfo(lib);
         }
         catch (Exception ex) { App.Log(ex); StatusText.Text = "Could not read the Bibles: " + ex.Message; }
     }
 
-    EwbBible? CurrentBible => _lib?[_s.Version] ?? _lib?.Reference;
-    EwbBible? SelBible => (_selVersion != null ? _lib?[_selVersion] : null) ?? CurrentBible;
+    static string BiblesInfo(BibleLibrary lib)
+    {
+        var text = $"Ready: {string.Join(", ", lib.Versions.Select(v => v.Abbrev))}. KJV comes with the app. "
+            + "Other versions your church has can be added with Add Bibles. They stay on this computer and are never sent anywhere.";
+        if (lib.Added.Count > 0) text += $"  Just added: {string.Join(", ", lib.Added)}.";
+        if (lib.Problems.Count > 0) text += "  Not loaded: " + string.Join("; ", lib.Problems);
+        return text;
+    }
+
+    BibleVersion? CurrentBible => _lib?[_s.Version] ?? _lib?.Reference;
+    BibleVersion? SelBible => (_selVersion != null ? _lib?[_selVersion] : null) ?? CurrentBible;
 
     /// <summary>The passage in one version, verse by verse. Some versions join verses (GNT, MSG): then the joined
     /// text is used once and Shown says which verses it covers. Verses is empty if this version doesn't have it.</summary>
-    static (List<(int Num, string Text)> Verses, ScriptureRef Shown) Passage(ScriptureRef r, EwbBible b)
+    static (List<(int Num, string Text)> Verses, ScriptureRef Shown) Passage(ScriptureRef r, BibleVersion b)
     {
         if (r.WholeChapter) r = r with { VerseFrom = 1, VerseTo = 1 };
         var list = new List<(int, string)>();
@@ -205,7 +218,7 @@ public partial class MainWindow : Window
     static string Plain(List<(int Num, string Text)> verses, bool numbers) =>
         string.Join(" ", verses.Select(v => (numbers && verses.Count > 1 ? v.Num + " " : "") + v.Text));
 
-    static string Preview(ScriptureRef r, EwbBible b) => Passage(r, b).Verses is { Count: > 0 } vs ? Plain(vs, false) : $"({b.Abbrev} doesn't have this verse)";
+    static string Preview(ScriptureRef r, BibleVersion b) => Passage(r, b).Verses is { Count: > 0 } vs ? Plain(vs, false) : $"({b.Abbrev} doesn't have this verse)";
 
     string RefText(ScriptureRef shown, string version) => _s.Style.ShowVersion ? $"{shown.Display} ({version})" : shown.Display;
 
@@ -691,7 +704,7 @@ public partial class MainWindow : Window
             var hit = _quotes.Find(SpokenText.Words(q));
             if (hit != null)
             {
-                var (bk, c, v) = EwbBible.Unkey(hit.Value.Key);
+                var (bk, c, v) = BibleVersion.Unkey(hit.Value.Key);
                 Found(new ScriptureRef(bk, c, v, hit.Value.ToVerse), "Found from the words typed");
                 return;
             }
@@ -701,7 +714,7 @@ public partial class MainWindow : Window
             var list = _keys.Suggest(SpokenText.Words(q), 12);
             if (list.Count > 0 && list[0].Matched >= 2)
             {
-                var refs = list.Where(h => h.Matched >= 2).Take(4).Select(h => { var (bk, c, v) = EwbBible.Unkey(h.Key); return new ScriptureRef(bk, c, v, v); }).ToList();
+                var refs = list.Where(h => h.Matched >= 2).Take(4).Select(h => { var (bk, c, v) = BibleVersion.Unkey(h.Key); return new ScriptureRef(bk, c, v, v); }).ToList();
                 var others = refs.Skip(1).Select(r => r.Display).ToList();
                 Found(refs[0], "Best match for the words typed" + (others.Count > 0 ? ". Also: " + string.Join(", ", others) : ""),
                     list[0].Version is { } kv && _lib[kv] != null ? kv : null);
@@ -747,14 +760,16 @@ public partial class MainWindow : Window
 
     async void BibleFolder_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFolderDialog { Title = "Choose the folder that holds the .ewb Bible files" };
+        var dlg = new OpenFolderDialog { Title = "Choose the folder that holds your Bible files" };
         if (dlg.ShowDialog(this) != true) return;
-        if (!Directory.EnumerateFiles(dlg.FolderName, "*.ewb").Any()) { InfoText.Text = "That folder has no Bible files in it (their names end in .ewb)."; return; }
+        if (!BibleLibrary.FolderHasBibles(dlg.FolderName)) { InfoText.Text = "That folder has no Bible files Live Scripture can read. Choose the folder your Bible files are in."; return; }
         await UseBibleFolderAsync(dlg.FolderName);
+        if (_lib != null && _lib.Added.Count == 0 && _lib.Problems.Count == 0)
+            InfoText.Text = BiblesInfo(_lib) + "  Nothing new in that folder: those versions were already here.";
         _s.Save();
     }
 
-    async Task UseBibleFolderAsync(string folder)
+    async Task UseBibleFolderAsync(string? folder)
     {
         _s.BibleFolder = folder;
         _browsing = default;
@@ -825,35 +840,45 @@ public partial class MainWindow : Window
 
     // ---------------- Test mode: renders pictures off-screen, no speech engine, nothing on any display ----------------
 
-    /// <summary>What someone sees on a computer without Bible files, then after choosing a Bible folder.</summary>
-    async Task NoBiblesChecksAsync(string dir)
+    /// <summary>What someone sees on a new install (KJV only), then after Add Bibles, then after a restart.</summary>
+    async Task FreshInstallChecksAsync(string dir)
     {
         var log = new List<string>();
         void Is(string what, object got, object want) => log.Add($"{(Equals(got, want) ? "PASS" : "FAIL")}  {what}: {got}" + (Equals(got, want) ? "" : $" (expected {want})"));
         Directory.CreateDirectory(dir);
-        Is("says no Bibles", StatusText.Text.StartsWith("No Bibles found"), true);
-        Is("version buttons that can be pressed", VersionPanel.Children.OfType<ToggleButton>().Count(b => b.IsEnabled), 0);
-        OnFinal("Turn with me to John chapter three verse sixteen.");   // speech and the buttons must not fall over
+        string Enabled() => string.Join(",", VersionPanel.Children.OfType<ToggleButton>().Where(b => b.IsEnabled).Select(b => (string)b.Tag));
+        Is("new install: versions that can be pressed", Enabled(), "KJV");
+        Is("new install: ready, not 'no Bibles'", StatusText.Text.StartsWith("No Bibles"), false);
+        Is("Bibles text names no file type", InfoText.Text.Contains(".ewb") || InfoText.Text.Contains(".lsb"), false);
         SearchBox.Text = "jn 3 16"; Find();
-        Show_Click(this, new RoutedEventArgs()); Next_Click(this, new RoutedEventArgs()); Clear_Click(this, new RoutedEventArgs());
-        Is("reference still listed, nothing put on the screen", $"{_found.Count} listed, {_history.Count} shown", "1 listed, 0 shown");
-        _found.Clear();
+        Is("KJV opens John 3:16", $"{SelBible?.Abbrev} {CurrentBible?.GetVerse(43, 3, 16)?.StartsWith("For God so loved")} {FindNote.Text.StartsWith("Enter shows it")} {VerseList.Items.Count > 0}", "KJV True True True");
         SearchBox.Text = "";
         SettingsLayer.Visibility = Visibility.Visible; await Task.Delay(300);
-        Save(this, Path.Combine(dir, "no-bibles.png"));
+        Save(this, Path.Combine(dir, "new-install.png"));
         SettingsLayer.Visibility = Visibility.Collapsed;
-        await UseBibleFolderAsync(BibleLibrary.CandidateFolders().First(Directory.Exists));
-        Is("version buttons after choosing a folder", VersionPanel.Children.OfType<ToggleButton>().Count(b => b.IsEnabled), 8);
+
+        var folder = BibleLibrary.CandidateFolders().FirstOrDefault(Directory.Exists);
+        if (folder == null) { log.Add("SKIP  no church Bible folder on this computer to add from"); File.WriteAllLines(Path.Combine(dir, "new-install-checks.txt"), log); return; }
+        Is("folder is recognised", BibleLibrary.FolderHasBibles(folder), true);
+        await UseBibleFolderAsync(folder);
+        Is("after Add Bibles: versions that can be pressed", VersionPanel.Children.OfType<ToggleButton>().Count(b => b.IsEnabled), 8);
+        Is("after Add Bibles: versions added", _lib?.Added.Count ?? -1, 7);
+        var store = BibleLibrary.StoreFolder;
+        Is("added versions kept in Live Scripture's own format", store != null && Directory.Exists(store) ? Directory.GetFiles(store, "*" + BibleVersion.Extension).Length : 0, 7);
+        _s.BibleFolder = null;       // like a restart without the folder: the kept copies must be enough
+        await UseBibleFolderAsync(null);
+        Is("after restart: versions that can be pressed", VersionPanel.Children.OfType<ToggleButton>().Count(b => b.IsEnabled), 8);
+        Is("after restart: nothing converted again", _lib?.Added.Count ?? -1, 0);
         Is("version buttons in all", VersionPanel.Children.Count, 8);
-        File.WriteAllLines(Path.Combine(dir, "no-bibles-checks.txt"), log);
+        File.WriteAllLines(Path.Combine(dir, "new-install-checks.txt"), log);
     }
 
     public async Task DemoSnapshotAsync(string dir)
     {
-        while (_quotes == null && !StatusText.Text.StartsWith("No Bibles")) await Task.Delay(200);
+        while (_quotes == null && !StatusText.Text.StartsWith("No Bibles") && !StatusText.Text.StartsWith("Could not")) await Task.Delay(200);
         _testMode = true;
         _s.SaveTranscript = false;
-        if (BibleLibrary.IgnoreInstalled) await NoBiblesChecksAsync(dir);
+        if (BibleLibrary.IgnoreInstalled) await FreshInstallChecksAsync(dir);
         foreach (var line in new[]
         {
             "Good morning church. Today we are talking about the love of God.",

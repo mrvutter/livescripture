@@ -5,6 +5,7 @@ using LiveScripture.Core;
 // and checks what comes out. Exit code 0 = all passed. Prints only references, never Bible text.
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 var sw = Stopwatch.StartNew();
+BibleLibrary.StoreFolder = null;   // a check: read the Bibles, keep no copies
 var lib = BibleLibrary.LoadDefault();
 Console.WriteLine($"Bibles loaded: {string.Join(", ", lib.Versions.Select(v => $"{v.Abbrev} ({v.VerseCount:N0} verses)"))} in {sw.ElapsedMilliseconds} ms");
 foreach (var p in lib.Problems) Console.WriteLine("  problem: " + p);

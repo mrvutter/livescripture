@@ -32,5 +32,7 @@
     <!-- transcribe.cpp engine (MIT): copied next to the app, extracted with it in the single-file build -->
     <None Include="engine\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="Backgrounds\*.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- KJV only: public domain. Other versions are added by each church on its own computer and never ship with the app. -->
+    <None Include="Bibles\KJV.lsb" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -67,7 +67,7 @@ public sealed class ScriptureFinder
             if (q == null) { heard = _wordTail.ToList(); q = Checked(_quotes.Find(heard), heard); }
             if (q != null)
             {
-                var (b, c, v) = EwbBible.Unkey(q.Value.Key);
+                var (b, c, v) = BibleVersion.Unkey(q.Value.Key);
                 var r = new ScriptureRef(b, c, v, q.Value.ToVerse);
                 var d = new Detection(r, DetectionKind.Quoted, Math.Min(0.95, 0.5 + q.Value.Matched * 0.05), "") { HeardVersion = ClosestVersion(r, heard) };
                 if (Filter(new List<Detection> { d }).Count == 1) results.Add(d);
@@ -103,7 +103,7 @@ public sealed class ScriptureFinder
                     }
                 if (k != null)
                 {
-                    var (b, c, v) = EwbBible.Unkey(k.Key);
+                    var (b, c, v) = BibleVersion.Unkey(k.Key);
                     var d = new Detection(new ScriptureRef(b, c, v, v), DetectionKind.SoundsLike, Math.Min(0.8, 0.4 + 0.4 * k.Coverage), "")
                     { HeardVersion = k.Version };
                     if (Filter(new List<Detection> { d }).Count == 1) results.Add(d);
