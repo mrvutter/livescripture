@@ -17,10 +17,12 @@ public sealed record SpeechModel(string Path, string Label, int Rank)
         var folders = new[]
         {
             System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? "", "Models"),
+            Core.ModelDownload.Folder,   // a model fetched with "Get the most accurate listening file"
             System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "huggingface", "hub"),
         };
         foreach (var f in folders.Where(Directory.Exists).SelectMany(d => Directory.EnumerateFiles(d, "*.gguf", SearchOption.AllDirectories)))
         {
+            if (!f.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase)) continue;   // never a half-downloaded ".part" file
             var n = System.IO.Path.GetFileName(f).ToLowerInvariant();
             if (list.Any(m => System.IO.Path.GetFileName(m.Path).Equals(n, StringComparison.OrdinalIgnoreCase))) continue;
             if (Describe(f, chosen: false) is { } m1) list.Add(m1);
@@ -29,6 +31,10 @@ public sealed record SpeechModel(string Path, string Label, int Rank)
     }
 
     /// <summary>What a model is good at, in plain words. A file the operator picked is always accepted and comes first.</summary>
+    /// <summary>True when the most accurate model is already on this computer.</summary>
+    public static bool HasMostAccurate(IEnumerable<object> found) =>
+        found.OfType<SpeechModel>().Any(m => System.IO.Path.GetFileName(m.Path).Contains("qwen3-asr-1.7b", StringComparison.OrdinalIgnoreCase));
+
     public static SpeechModel? Describe(string f, bool chosen)
     {
         // Without a separate graphics card the big model cannot keep up with speech, so the light one leads.
@@ -93,6 +99,7 @@ public sealed class SpeechEngine : IDisposable
         int st;
         if (!_backendsReady)   // once per run of the app, as the engine requires
         {
+            Graphics.KeepEngineOffWeakGraphics();
             st = transcribe_init_backends(EngineDir);
             if (st != OK) throw new InvalidOperationException("Speech engine could not start its graphics/CPU backends: " + Str(transcribe_status_string(st)));
             _backendsReady = true;
@@ -108,6 +115,15 @@ public sealed class SpeechEngine : IDisposable
         e.UsesContextHint = e._useParams && transcribe_model_supports(model, FEATURE_CONTEXT_PROMPT);
         e._langPtr = Marshal.StringToCoTaskMemUTF8("en");
         e._promptPtr = Marshal.StringToCoTaskMemUTF8(ContextHint);
+        // The first reading on a graphics card takes 10–25 seconds while the card prepares itself; every one after is fast.
+        // Do that first reading now, during "Getting ready…", so the pastor's first sentence is not the slow one.
+        if (!e.Backend.Contains("cpu", StringComparison.OrdinalIgnoreCase))
+        {
+            var rnd = new Random(1);
+            var warm = new float[16000 * 3];
+            for (int i = 0; i < warm.Length; i++) warm[i] = (float)(Math.Sin(i * 0.05) * 0.05 + (rnd.NextDouble() - 0.5) * 0.01);
+            try { e.Transcribe(warm, warm.Length); } catch { }
+        }
         return e;
     }
 

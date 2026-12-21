@@ -66,7 +66,8 @@ position, and full screen or a band across the bottom. Words wrap and grow to fi
 - English only.
 - A verse retold in the pastor's own words is usually not found.
 - If the speech model mishears a number, the wrong verse can go up. Press Esc.
-- On a computer without a separate graphics card, use the **Fastest** model.
+- On a computer without a separate graphics card, use the **Fastest** model. On such a computer the app reads speech on the
+  processor and never on the built-in graphics chip (on Intel graphics the standard model crashed there in testing).
 
 ## Build
 
@@ -78,6 +79,9 @@ Needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) too.
 2. Run `BuildSetup.bat`. It makes `dist\LiveScripture-Setup.exe`, with the model and the texts in `licences` inside it.
    Those texts are for the model named in them; change them if you use another.
 
+Settings › **Get the most accurate listening file** downloads Qwen3-ASR 1.7B (2.2 GB) into
+`%LOCALAPPDATA%\LiveScripture\Models`, from one pinned version of the file, checked against its SHA-256 before use.
+
 A `Models` folder kept beside the finished setup is installed too. That is how to add a larger, more accurate model for
 computers with a strong graphics card.
 
@@ -87,4 +91,5 @@ computers with a strong graphics card.
 
 - Speech engine: transcribe.cpp, MIT licence (`THIRD-PARTY-transcribe.cpp-LICENSE.txt` and `src/LiveScripture/engine/licenses`)
 - Speech model inside the setup: Licensed by NVIDIA Corporation under the NVIDIA Open Model License
+- Most accurate speech model (downloaded on request): Qwen3-ASR by the Qwen team, Alibaba Cloud, Apache License 2.0
 - Font: Geist, SIL Open Font License 1.1 (`src/LiveScripture/Fonts/OFL.txt`)

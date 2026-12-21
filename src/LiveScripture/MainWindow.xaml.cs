@@ -132,6 +132,7 @@ public partial class MainWindow : Window
         ModelBox.SelectedIndex = 0;
         if (_s.ModelPath != null)
             foreach (var it in ModelBox.Items) if (it is SpeechModel sm && sm.Path == _s.ModelPath) ModelBox.SelectedItem = it;
+        RefreshGetModel();
 
         FullRadio.IsChecked = !_s.LowerThird; LowerRadio.IsChecked = _s.LowerThird;
         TopCheck.IsChecked = _s.KeepOnTop; AutoCheck.IsChecked = _s.AutoLive; SaveCheck.IsChecked = _s.SaveTranscript;
@@ -144,7 +145,7 @@ public partial class MainWindow : Window
 
         PreviewKeyDown += OnKey;
         SizeChanged += (_, _) => FitToWidth();
-        Closing += (_, _) => { if (!_testMode) { _s.Save(); SaveNotesNow(); } _live?.Dispose(); _output.Close(); _engine?.Dispose(); };
+        Closing += (_, _) => { _getModel?.Cancel(); if (!_testMode) { _s.Save(); SaveNotesNow(); } _live?.Dispose(); _output.Close(); _engine?.Dispose(); };
         Loaded += async (_, _) => await LoadBiblesAsync();
     }
 

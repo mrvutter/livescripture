@@ -20,6 +20,7 @@ public partial class App : Application
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         bool snapshot = e.Args.Length > 0 && e.Args[0] == "--snapshot";
+        Settings.ReadOnly = snapshot;
         _instance = new Mutex(!snapshot, snapshot ? InstanceName + ".Test" : InstanceName, out bool first);
         if (!first)
         {
@@ -41,6 +42,13 @@ public partial class App : Application
 
         base.OnStartup(e);
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((w, _) => DarkTitleBar((Window)w)));
+        if (e.Args.Length >= 2 && e.Args[0] == "--snapshot" && Array.IndexOf(e.Args, "--speech") is int sp and > 0 && sp + 1 < e.Args.Length)
+        {
+            int mi = Array.IndexOf(e.Args, "--model");
+            try { LiveScripture.MainWindow.SpeechTest(e.Args[1], e.Args[sp + 1], mi > 0 && mi + 1 < e.Args.Length ? e.Args[mi + 1] : null); } catch (Exception ex) { Log(ex); }
+            Shutdown();
+            return;
+        }
         if (e.Args.Length >= 2 && e.Args[0] == "--snapshot")
         {
             // Tests never write into the real Bibles folder: a fresh-install test keeps its copies in its own folder, others keep none.
@@ -50,7 +58,7 @@ public partial class App : Application
             // Test mode: off-screen, never focused, closes itself.
             var w = new MainWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000, ShowInTaskbar = false, ShowActivated = false };
             w.Show();
-            w.Dispatcher.BeginInvoke(async () => { try { if (e.Args.Contains("--store")) await w.StorePicturesAsync(e.Args[1]); else if (e.Args.Contains("--looks")) await w.LooksPicturesAsync(e.Args[1]); else if (e.Args.Contains("--long")) await w.LongServiceAsync(e.Args[1]); else await w.DemoSnapshotAsync(e.Args[1]); } catch (Exception ex) { Log(ex); } Shutdown(); });
+            w.Dispatcher.BeginInvoke(async () => { try { int g = Array.IndexOf(e.Args, "--get-model"); if (g > 0 && g + 3 < e.Args.Length) await w.GetModelTestAsync(e.Args[1], e.Args[g + 1], long.Parse(e.Args[g + 2]), e.Args[g + 3]); else if (e.Args.Contains("--store")) await w.StorePicturesAsync(e.Args[1]); else if (e.Args.Contains("--looks")) await w.LooksPicturesAsync(e.Args[1]); else if (e.Args.Contains("--long")) await w.LongServiceAsync(e.Args[1]); else await w.DemoSnapshotAsync(e.Args[1]); } catch (Exception ex) { Log(ex); } Shutdown(); });
             return;
         }
         var main = new MainWindow();

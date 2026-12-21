@@ -4,6 +4,9 @@ Speech model: Licensed by NVIDIA Corporation under the NVIDIA Open Model License
 The full agreement is in "NVIDIA Open Model License.txt" beside this file.
 It was converted for transcribe.cpp by handy-computer (huggingface.co/handy-computer).
 
+Most accurate speech model (only if you download it in Settings): Qwen3-ASR 1.7B by the Qwen team,
+Alibaba Cloud, under the Apache License 2.0; the full licence is in "Apache License 2.0.txt" beside this file.
+
 Geist, the font of the control panel: Copyright 2024 The Geist Project Authors, SIL Open Font License 1.1.
 https://openfontlicense.org
 

@@ -42,8 +42,12 @@ public sealed class Settings
         return s;
     }
 
+    /// <summary>Set in every test mode (--snapshot): tests read the operator's settings but must never write them.</summary>
+    public static bool ReadOnly { get; set; }
+
     public void Save()
     {
+        if (ReadOnly) return;
         try
         {
             Directory.CreateDirectory(App.DataDir);

@@ -442,6 +442,19 @@
                             </DockPanel>
                             <TextBlock Style="{StaticResource Small}" Margin="0,8,0,0"
                                        Text="If the app says it is falling behind, choose the fastest one."/>
+                            <StackPanel x:Name="GetModelPanel" Margin="0,14,0,0">
+                                <TextBlock x:Name="GetModelText" Style="{StaticResource Small}"/>
+                                <Button x:Name="GetModelButton" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="0,10,0,0" Click="GetModel_Click">
+                                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" Style="{StaticResource Ico}"/><TextBlock x:Name="GetModelButtonText" Text="Get the most accurate listening file" VerticalAlignment="Center"/></StackPanel>
+                                </Button>
+                                <StackPanel x:Name="GetModelProgress" Visibility="Collapsed" Margin="0,10,0,0">
+                                    <ProgressBar x:Name="GetModelBar" Height="4" Maximum="1" Foreground="{StaticResource B.Accent}"/>
+                                    <DockPanel Margin="0,8,0,0">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="Stop" Margin="8,0,0,0" Click="GetModelStop_Click"/>
+                                        <TextBlock x:Name="GetModelStatus" Style="{StaticResource Small}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </StackPanel>
                             <CheckBox x:Name="SaveCheck" Style="{StaticResource Switch}" Content="Save every sermon in Documents" Checked="Options_Changed" Unchecked="Options_Changed" Margin="0,16,0,0"/>
 
                             <Border Height="1" Background="{StaticResource B.Line}" Margin="0,20"/>
