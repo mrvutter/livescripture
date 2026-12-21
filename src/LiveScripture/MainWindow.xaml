@@ -293,6 +293,45 @@
                                       ToolTip="Chapter: type it, then Tab or Space for the verse"/>
                             <ComboBox x:Name="VerseBox" Grid.Column="4" Style="{StaticResource TypeCombo}" SelectionChanged="VerseBox_Changed" DropDownClosed="Browse_Closed"
                                       ToolTip="Verse (or 3-5): type it, Enter to confirm, Enter again to show it"/>
+                            <!-- The books that match what is typed in the book box, shown as you type -->
+                            <Popup x:Name="BookSuggest" PlacementTarget="{Binding ElementName=BookBox}" Placement="Bottom" VerticalOffset="4"
+                                   AllowsTransparency="True" Focusable="False" StaysOpen="True">
+                                <Border MinWidth="{Binding ActualWidth, ElementName=BookBox}" MaxHeight="290" Background="{DynamicResource B.Field}"
+                                        BorderBrush="{DynamicResource B.LineStrong}" BorderThickness="1" CornerRadius="8" Padding="4" Margin="0,0,8,8">
+                                    <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.45" Color="Black"/></Border.Effect>
+                                    <ListBox x:Name="BookSuggestList" Background="Transparent" BorderThickness="0" Focusable="False" Padding="0"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" PreviewMouseLeftButtonUp="BookSuggest_Click">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Short}" Foreground="{DynamicResource B.Muted}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource B.Text}" FontSize="14"/>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem">
+                                                <Setter Property="Focusable" Value="False"/>
+                                                <Setter Property="Cursor" Value="Hand"/>
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="ListBoxItem">
+                                                            <Border x:Name="B" Background="Transparent" CornerRadius="4" Padding="8,5">
+                                                                <ContentPresenter/>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource B.Raised}"/></Trigger>
+                                                                <Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource B.LineStrong}"/></Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                    </ListBox>
+                                </Border>
+                            </Popup>
                         </Grid>
                         <Grid>
                         <DockPanel x:Name="ResultsPanel" Visibility="Collapsed">

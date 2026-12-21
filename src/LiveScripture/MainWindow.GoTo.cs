@@ -24,12 +24,21 @@ public partial class MainWindow
     /// <summary>Shift, Ctrl… held down. The test's pretend key presses set this, so a real key someone holds while it runs cannot leak in.</summary>
     ModifierKeys? _testModifiers;
     ModifierKeys Mods => _testModifiers ?? Keyboard.Modifiers;
+    /// <summary>The book picked in the list under the book box, with the arrows or the mouse.</summary>
+    BookInfo? _pick;
+    /// <summary>The last "that doesn't exist" note, so the next good key takes it away again.</summary>
+    string? _refusal;
 
     void SetUpGoTo()
     {
+        // Keys are taken on the panel holding the three boxes: a box with a list handles Up and Down itself before its own
+        // handlers would see them, and while the matching books are listed the arrows belong to that list.
+        ((UIElement)BookBox.Parent).PreviewKeyDown += (_, e) =>
+        {
+            if (e.OriginalSource is TextBox { TemplatedParent: ComboBox box } && (box == BookBox || box == ChapterBox || box == VerseBox)) GoTo_PreviewKeyDown(box, e);
+        };
         foreach (var box in new[] { BookBox, ChapterBox, VerseBox })
         {
-            box.PreviewKeyDown += GoTo_PreviewKeyDown;
             box.PreviewTextInput += GoTo_PreviewTextInput;
             box.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(GoTo_TextChanged));
             box.AddHandler(UIElement.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) =>
@@ -38,7 +47,106 @@ public partial class MainWindow
             }), true);
             // Leaving the box (not just moving into its own list) ends typing at once, before whatever was clicked acts.
             box.LostKeyboardFocus += (_, e) => { if (_typing == box && !IsInside(box, e.NewFocus)) EndTyping(); };
+            DataObject.AddPastingHandler(box, (_, e) =>   // pasting is held to the same rule as typing
+            {
+                if (e.SourceDataObject.GetData(DataFormats.UnicodeText) is not string s) { e.CancelCommand(); return; }
+                if (Refuse(box, After(box, s)) is { } why) { e.CancelCommand(); Refused(why); }
+            });
         }
+        BookBox.DropDownOpened += (_, _) => CloseSuggestions();   // the full list replaces the matches
+        LocationChanged += (_, _) => CloseSuggestions();
+        Deactivated += (_, _) => CloseSuggestions();
+    }
+
+    /// <summary>What the box would hold if this text went in where the cursor is.</summary>
+    static string After(ComboBox box, string input)
+    {
+        var tb = Edit(box);
+        if (tb == null) return input;
+        return tb.Text.Remove(tb.SelectionStart, tb.SelectionLength).Insert(tb.SelectionStart, input);
+    }
+
+    /// <summary>Why this text cannot be in the box (no such book, chapter or verse), or null when it can. Checked on every key,
+    /// so what is typed always leads to something that exists.</summary>
+    string? Refuse(ComboBox box, string next)
+    {
+        if (box == BookBox)
+            return MatchBook(next) == null ? $"No book starts with “{next.Trim()}”." : null;
+        string place = Books.Get(Math.Max(1, _browsing.Book)).Name;
+        if (box == ChapterBox)
+        {
+            int chapters = ChapterBox.Items.Count;
+            return CouldBe(next, 1, chapters) ? null : $"{place} has {chapters} chapters.";
+        }
+        int verses = _rows.Count > 0 ? _rows.Max(r => r.To) : 0;
+        string why = $"{place} {_browsing.Chapter} has {verses} verses.";
+        var parts = next.Split('-');
+        if (parts.Length > 2 || !CouldBe(parts[0], 1, verses)) return why;
+        if (parts.Length == 2 && parts[1].Length > 0 && !CouldBe(parts[1], int.Parse(parts[0]), verses)) return why;
+        return null;
+    }
+
+    /// <summary>Digits that are, or can still grow into, a number from low to high (typing "1" on the way to 12 is fine).</summary>
+    static bool CouldBe(string digits, int low, int high)
+    {
+        if (digits.Length == 0 || digits[0] == '0' || !digits.All(char.IsDigit) || digits.Length > 3) return false;
+        for (int n = Math.Max(low, 1); n <= high; n++) if (n.ToString().StartsWith(digits, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    void Refused(string why) { _refusal = why; FindNote.Text = why; }
+
+    // ---------------- The books matching what is typed ----------------
+
+    /// <summary>Every book the typed letters could stand for, in Bible order; the one the box completes to comes first if it is
+    /// only an abbreviation (jn → John).</summary>
+    List<BookInfo> MatchingBooks(string typed)
+    {
+        var n = Norm(typed);
+        if (n.Length == 0) return new();
+        var list = Books.All.Where(x => Norm(x.Name).StartsWith(n, StringComparison.Ordinal) || Norm(x.Short).StartsWith(n, StringComparison.Ordinal)).ToList();
+        if (MatchBook(typed) is { } m && !list.Contains(m)) list.Insert(0, m);
+        return list;
+    }
+
+    void ShowSuggestions()
+    {
+        var typed = Typed(BookBox);
+        var list = MatchingBooks(typed);
+        if (list.Count == 0 || BookBox.IsDropDownOpen || _typing != BookBox) { CloseSuggestions(); return; }
+        BookSuggestList.ItemsSource = list;
+        var m = _pick ?? MatchBook(typed);
+        BookSuggestList.SelectedItem = m != null && list.Contains(m) ? m : list[0];
+        BookSuggestList.ScrollIntoView(BookSuggestList.SelectedItem);
+        BookSuggest.IsOpen = true;
+    }
+
+    void CloseSuggestions() { BookSuggest.IsOpen = false; _pick = null; }
+
+    /// <summary>Up and Down in the matches: previews that book; Enter, Tab or Space then takes it.</summary>
+    void StepSuggestion(int dir)
+    {
+        int i = Math.Clamp(BookSuggestList.SelectedIndex + dir, 0, BookSuggestList.Items.Count - 1);
+        BookSuggestList.SelectedIndex = i;
+        BookSuggestList.ScrollIntoView(BookSuggestList.SelectedItem);
+        if (BookSuggestList.SelectedItem is not BookInfo b) return;
+        _pick = b;
+        var typed = Typed(BookBox);
+        if (Edit(BookBox) is { } tb && b.Name.StartsWith(typed, StringComparison.OrdinalIgnoreCase))
+        {
+            _completing = true;
+            tb.Text = b.Name; tb.Select(typed.Length, b.Name.Length - typed.Length);
+            _completing = false;
+        }
+        if (b.Number != _browsing.Book) Browse(b.Number, 1);
+    }
+
+    void BookSuggest_Click(object sender, MouseButtonEventArgs e)
+    {
+        if ((e.OriginalSource as DependencyObject) is not { } d || ItemsControl.ContainerFromElement(BookSuggestList, d) is not ListBoxItem { Content: BookInfo b }) return;
+        _pick = b;
+        CommitBook();
+        e.Handled = true;
     }
 
     static bool IsInside(ComboBox box, IInputElement? f) =>
@@ -70,8 +178,11 @@ public partial class MainWindow
     void GoTo_PreviewTextInput(object sender, TextCompositionEventArgs e)
     {
         var box = (ComboBox)sender;
-        if (box != BookBox && !e.Text.All(c => char.IsDigit(c) || (box == VerseBox && c == '-'))) { e.Handled = true; return; }
+        if (Refuse(box, After(box, e.Text)) is { } why) { e.Handled = true; Refused(why); return; }   // no such book, chapter or verse
+        if (_refusal != null && FindNote.Text == _refusal) FindNote.Text = "";
+        _refusal = null;
         _typing = box;
+        if (box == BookBox) _pick = null;
         OpenResults(false);
     }
 
@@ -80,8 +191,9 @@ public partial class MainWindow
         var box = (ComboBox)sender;
         _lastKey = e.Key;
         if (box.IsDropDownOpen && e.Key is Key.Up or Key.Down or Key.Enter) return;   // moving in the open list
+        if (box == BookBox && BookSuggest.IsOpen && e.Key is Key.Up or Key.Down) { StepSuggestion(e.Key == Key.Down ? 1 : -1); e.Handled = true; return; }
         if (e.Key is Key.Up or Key.Down) { EndTyping(); return; }                       // stepping through the list as before
-        if (e.Key is Key.Back or Key.Delete) { _typing = box; return; }
+        if (e.Key is Key.Back or Key.Delete) { _typing = box; if (box == BookBox) _pick = null; return; }
         if (e.Key == Key.Tab && Mods == ModifierKeys.Shift)   // Shift+Tab: back to the box before
         {
             if (box == BookBox) return;
@@ -92,7 +204,7 @@ public partial class MainWindow
         }
         bool move = e.Key == Key.Tab && Mods == ModifierKeys.None
                  || e.Key == Key.Enter
-                 || e.Key == Key.Space && (box != BookBox || Typed(box).Any(char.IsLetter) && MatchBook(Typed(box)) != null);
+                 || e.Key == Key.Space && (box != BookBox || _pick != null || Typed(box).Any(char.IsLetter) && MatchBook(Typed(box)) != null);
         if (!move) return;
         e.Handled = true;
         if (box == BookBox) CommitBook();
@@ -110,7 +222,7 @@ public partial class MainWindow
         if (box == BookBox)
         {
             var m = MatchBook(text);
-            if (m == null) return;
+            if (m == null) { CloseSuggestions(); return; }
             if (_lastKey is not (Key.Back or Key.Delete) && m.Name.StartsWith(text, StringComparison.OrdinalIgnoreCase) && text.Length < m.Name.Length)
             {
                 _completing = true;
@@ -119,6 +231,7 @@ public partial class MainWindow
                 _completing = false;
             }
             if (m.Number != _browsing.Book) Browse(m.Number, 1);
+            ShowSuggestions();
         }
         else if (box == ChapterBox)
         {
@@ -139,7 +252,7 @@ public partial class MainWindow
 
     void CommitBook()
     {
-        var m = MatchBook(Typed(BookBox)) ?? MatchBook(BookBox.Text);
+        var m = _pick ?? MatchBook(Typed(BookBox)) ?? MatchBook(BookBox.Text);
         EndTyping();
         if (m == null) { FindNote.Text = "No book starts like that. Try the first letters of its name, like gen, ps or 1 cor."; FocusBox(BookBox); return; }
         FindNote.Text = "";
@@ -165,7 +278,7 @@ public partial class MainWindow
     }
 
     /// <summary>Typing is over: the boxes show the chapter and verses that are really previewed.</summary>
-    void EndTyping() { _typing = null; ShowGoToTexts(); }
+    void EndTyping() { _typing = null; CloseSuggestions(); ShowGoToTexts(); }
 
     void FocusBox(ComboBox box) { if (Edit(box) is { } tb) { tb.Focus(); tb.SelectAll(); } }
 
@@ -288,16 +401,63 @@ public partial class MainWindow
         Is("short forms work (jn), Space between all three", Live() + " | " + Boxes(), "John 3:16 | [John] [3] [16]");
 
         FocusBox(BookBox); TypeKeys("ps"); PressKey(Key.Tab); TypeKeys("abc23x"); 
-        Is("letters are ignored in the chapter box", Edit(ChapterBox)!.Text, "23");
+        Is("letters cannot be typed in the chapter box", Edit(ChapterBox)!.Text, "23");
         PressKey(Key.Tab); TypeKeys("999");
-        Is("a verse past the end changes nothing", _sel!.Display, "Psalms 23:1");
+        Is("a verse past the end cannot be typed, and the note says why", $"{_sel!.Display} [{Edit(VerseBox)!.Text}] {FindNote.Text}", "Psalms 23:1 [1] Psalms 23 has 6 verses.");
         FocusBox(VerseBox); TypeKeys("6"); PressKey(Key.Enter);
         Is("after a wrong verse, a right one still works", _sel!.Display, "Psalms 23:6");
 
-        FocusBox(BookBox); TypeKeys("zzz"); PressKey(Key.Tab);
-        Is("an unknown book keeps the box and says why", $"{Focus()} | {FindNote.Text.StartsWith("No book")}", "BookBox | True");
+        FocusBox(BookBox); TypeKeys("zzz");
+        Is("letters no book has cannot be typed, and the note says why", $"[{Typed(BookBox)}] {FindNote.Text}", "[Z] No book starts with “Zz”.");
+        TypeKeys("e"); 
+        Is("the next good letter takes the note away", $"[{Typed(BookBox)}] [{FindNote.Text}]", "[Ze] []");
+        PressKey(Key.Tab);
+        Is("and Tab takes the book it completes to", Boxes() + " " + Focus(), "[Zephaniah] [1] [1] ChapterBox");
+        TypeKeys("4");
+        Is("Zephaniah has 3 chapters: 4 cannot be typed", $"[{Edit(ChapterBox)!.Text}] {FindNote.Text}", "[1] Zephaniah has 3 chapters.");
+        FocusBox(BookBox); TypeKeys("ps"); PressKey(Key.Tab); TypeKeys("15"); TypeKeys("1");
+        Is("Psalms: 15 on the way to 150 is fine, 151 cannot be typed", Edit(ChapterBox)!.Text, "15");
+        TypeKeys("0");
+        Is("150 can", _sel!.Display, "Psalms 150:1");
+        PressKey(Key.Tab); TypeKeys("3-2");
+        Is("a range cannot run backwards", Edit(VerseBox)!.Text, "3-");
+        TypeKeys("5");
+        Is("a range forwards is fine", _sel!.Display, "Psalms 150:3-5");
         VerseList.Focus(); FindNote.Text = "";
-        Is("leaving the box shows the book being previewed", Boxes() + " " + _sel!.Display, "[Zephaniah] [1] [1] Zephaniah 1:1");
+
+        // The books that match, listed under the box as you type
+        FocusBox(BookBox); TypeKeys("j");
+        string Matches() => string.Join(",", BookSuggestList.Items.Cast<BookInfo>().Select(b => b.Name));
+        Is("typing j lists the books that start with J, the first one marked", $"{BookSuggest.IsOpen} {Matches()} > {(BookSuggestList.SelectedItem as BookInfo)?.Name}",
+            "True Joshua,Judges,Job,Jeremiah,Joel,Jonah,John,James,Jude > Joshua");
+        await Task.Delay(150);
+        if (BookSuggest.Child is FrameworkElement pop && pop.ActualWidth > 0)
+        {
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)pop.ActualWidth, (int)pop.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            bmp.Render(pop);
+            var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+            using var f = File.Create(Path.Combine(dir, "goto-4-matches.png")); enc.Save(f);
+        }
+        Save(this, Path.Combine(dir, "goto-4-typing-j.png"));
+        TypeKeys("o");
+        Is("each letter narrows the list", Matches(), "Joshua,Job,Joel,Jonah,John");
+        PressKey(Key.Down); PressKey(Key.Down);
+        Is("Down moves in the list and previews that book", $"{(BookSuggestList.SelectedItem as BookInfo)?.Name} {_sel!.Display}", "Joel Joel 1:1");
+        PressKey(Key.Enter);
+        Is("Enter takes the marked book and moves on", $"{Boxes()} {Focus()} list open {BookSuggest.IsOpen}", "[Joel] [1] [1] ChapterBox list open False");
+        FocusBox(BookBox); TypeKeys("1"); 
+        Is("a number lists the numbered books", Matches(), "1 Samuel,1 Kings,1 Chronicles,1 Corinthians,1 Thessalonians,1 Timothy,1 Peter,1 John");
+        TypeKeys(" c");
+        Is("1 c", Matches(), "1 Chronicles,1 Corinthians");
+        BookSuggestList.UpdateLayout();
+        if (BookSuggestList.ItemContainerGenerator.ContainerFromIndex(1) is ListBoxItem second)
+            second.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = Mouse.PreviewMouseUpEvent });   // as Windows sends a click
+        Is("clicking a book in the list takes it", $"{Boxes()} {Focus()} list open {BookSuggest.IsOpen}", "[1 Corinthians] [1] [1] ChapterBox list open False");
+        string liveBefore = Live();
+        FocusBox(BookBox); TypeKeys("rev"); PressKey(Key.Escape);
+        Is("Esc closes the list and leaves the screen alone", $"list open {BookSuggest.IsOpen}, live {Live() == liveBefore && liveBefore != "nothing"}", "list open False, live True");
+        VerseList.Focus();
+        Is("leaving the box closes the list and shows the book previewed", $"{BookSuggest.IsOpen} {Boxes()}", "False [Revelation] [1] [1]");
 
         BookBox.SelectedIndex = 42; await Task.Delay(50);
         Is("choosing from the list still works", _sel!.Display + " | " + Boxes(), "John 1:1 | [John] [1] [1]");

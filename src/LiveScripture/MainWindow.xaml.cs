@@ -726,6 +726,7 @@ public partial class MainWindow : Window
             if (e.Key != Key.Escape) return;
             if (SearchBox.IsKeyboardFocused && SearchBox.Text.Length > 0) { SearchBox.Clear(); FindNote.Text = ""; }   // Esc in the search box clears it
             else if (new[] { BookBox, ChapterBox, VerseBox }.FirstOrDefault(c => c.IsDropDownOpen) is { } open) open.IsDropDownOpen = false;
+            else if (BookSuggest.IsOpen) CloseSuggestions();   // the matching books: Esc closes the list, the screen stays
             else ClearScreen();
             e.Handled = true;
             return;

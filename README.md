@@ -38,6 +38,8 @@ Apps installed from the **Microsoft Store** never get that warning, because Micr
      (the exact phrase first, the words marked), each with **Open chapter**. Click = preview, double-click = show.
    - **Book, chapter, verse:** type in the three boxes, `gen` Tab `10` Tab `32`, and the preview follows as you type.
      Enter confirms, Enter again shows it. Space works like Tab; the lists still open with a click.
+     As you type a book, the books that match are listed under the box (Up and Down to pick, or click one).
+     A book, chapter or verse that does not exist cannot be typed; the note under the boxes says why.
    - **Preview and Live**, then **SHOW**, **HIDE** and the arrows for the previous and next verse.
 4. **Auto-live** puts a named verse straight on the screen. Switch it off to approve every verse yourself.
 
