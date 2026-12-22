@@ -66,7 +66,7 @@ public partial class App : Application
             // Test mode: off-screen, never focused, closes itself.
             var w = new MainWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000, ShowInTaskbar = false, ShowActivated = false };
             w.Show();
-            w.Dispatcher.BeginInvoke(async () => { try { int g = Array.IndexOf(e.Args, "--get-model"); if (g > 0 && g + 3 < e.Args.Length) await w.GetModelTestAsync(e.Args[1], e.Args[g + 1], long.Parse(e.Args[g + 2]), e.Args[g + 3]); else if (e.Args.Contains("--store")) await w.StorePicturesAsync(e.Args[1]); else if (e.Args.Contains("--looks")) await w.LooksPicturesAsync(e.Args[1]); else if (e.Args.Contains("--long")) await w.LongServiceAsync(e.Args[1]); else await w.DemoSnapshotAsync(e.Args[1]); } catch (Exception ex) { Log(ex); } Shutdown(); });
+            w.Dispatcher.BeginInvoke(async () => { try { int g = Array.IndexOf(e.Args, "--get-model"); if (g > 0 && g + 3 < e.Args.Length) await w.GetModelTestAsync(e.Args[1], e.Args[g + 1], long.Parse(e.Args[g + 2]), e.Args[g + 3]); else if (e.Args.Contains("--store")) await w.StorePicturesAsync(e.Args[1]); else if (e.Args.Contains("--film")) await w.FilmPicturesAsync(e.Args[1]); else if (e.Args.Contains("--looks")) await w.LooksPicturesAsync(e.Args[1]); else if (e.Args.Contains("--long")) await w.LongServiceAsync(e.Args[1]); else await w.DemoSnapshotAsync(e.Args[1]); } catch (Exception ex) { Log(ex); } Shutdown(); });
             return;
         }
         // The loading screen first (as big programs do): it gets the voice model ready, so Start listening is instant.
