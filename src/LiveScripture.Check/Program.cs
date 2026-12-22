@@ -9,12 +9,43 @@ BibleLibrary.StoreFolder = null;   // a check: read the Bibles, keep no copies
 var lib = BibleLibrary.LoadDefault();
 Console.WriteLine($"Bibles loaded: {string.Join(", ", lib.Versions.Select(v => $"{v.Abbrev} ({v.VerseCount:N0} verses)"))} in {sw.ElapsedMilliseconds} ms");
 foreach (var p in lib.Problems) Console.WriteLine("  problem: " + p);
+
+// "guard": before publishing, make sure no line written in these test files copies a modern version: flags any
+// 6 words in a row found in a modern version's text and nowhere in the KJV. Prints file, line and version only.
+if (args.Length >= 1 && args[0] == "guard")
+{
+    static IEnumerable<ulong> Runs(string text)
+    {
+        var w = SpokenText.Words(text);
+        for (int i = 0; i + 6 <= w.Length; i++)
+        {
+            ulong h = 14695981039346656037;
+            foreach (var x in w.Skip(i).Take(6)) foreach (char c in x + " ") h = (h ^ c) * 1099511628211;
+            yield return h;
+        }
+    }
+    var kjvRuns = lib.Reference is { } k ? k.AllVerses().SelectMany(v => Runs(v.Text)).ToHashSet() : new HashSet<ulong>();
+    var modern = lib.Versions.Where(v => v != lib.Reference).Select(v => (v.Abbrev, Runs: v.AllVerses().SelectMany(x => Runs(x.Text)).ToHashSet())).ToList();
+    int lines = 0, flagged = 0;
+    foreach (var file in Directory.GetFiles(AppContext.BaseDirectory + "../../../", "*.cs"))
+        foreach (var (line, no) in File.ReadLines(file).Select((l, i) => (l, i + 1)))
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(line, "\"([^\"]{12,})\""))
+            {
+                lines++;
+                var runs = Runs(m.Groups[1].Value).Where(r => !kjvRuns.Contains(r)).ToList();
+                foreach (var (abbrev, set) in modern)
+                    if (runs.Any(set.Contains)) { flagged++; Console.WriteLine($"COPY  {Path.GetFileName(file)}:{no} shares 6+ words in a row with {abbrev}"); }
+            }
+    Console.WriteLine($"guard: {lines} quoted lines checked, {flagged} flagged");
+    return flagged == 0 ? 0 : 1;
+}
 sw.Restart();
 var quotes = QuoteMatcher.Build(lib.Versions);
 Console.WriteLine($"Quote index: {quotes.Entries:N0} entries in {sw.ElapsedMilliseconds} ms, memory {GC.GetTotalMemory(true) / 1048576} MB");
 sw.Restart();
 var keys = KeywordMatcher.Build(lib.Versions);
 Console.WriteLine($"Keyword index: {keys.Terms:N0} words over {keys.VerseCount:N0} verses in {sw.ElapsedMilliseconds} ms, memory {GC.GetTotalMemory(true) / 1048576} MB");
+
 
 int pass = 0, fail = 0;
 void Expect(string label, IEnumerable<string> got, params string[] want)
@@ -153,6 +184,11 @@ Live("verse stays with its own book", new[] { (true, "John 3:16 and then verse 1
 Live("chapter alone waits for the verse", new[] { (true, "Turn with me to Psalm twenty three.") });
 Live("two chapters are not a verse", new[] { (true, "We are reading Romans eight and nine this week.") });
 Live("quotes wait for a person", new[] { (true, "And the Bible says, the Lord shall fight for you."), (true, "And Jesus wept.") });
+Live("spoken book names still work", new[] { (true, "Song of Solomon two verse four."), (true, "Psalm twenty three verse one.") }, "Song of Solomon 2:4", "Psalms 23:1");
+{   // A typed short form heard in speech ("song") needs a chapter and a verse, so ordinary talk brings up no card at all.
+    var f = new ScriptureFinder(lib, quotes, keys);
+    Expect("live: 'song one more time' is not Song of Solomon", f.OnFinal("Let's sing that song one more time.").Select(d => d.Ref.Display));
+}
 
 // --- Smart keyword search: the two lines from the church's real test (paraphrased, and "quiver" misheard as "squiver").
 {
@@ -386,6 +422,15 @@ Live("quotes wait for a person", new[] { (true, "And the Bible says, the Lord sh
         real.SaveWord(Path.Combine(args[1], "notes.docx"));
     }
 }
+
+foreach (var (label, ok) in HardCases.Run(lib, quotes, keys))   // hard test set: its scores are counted
+{
+    if (ok) pass++; else fail++;
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {label}");
+}
+HoldOut.Run(lib, quotes, keys);
+Fresh.Run(lib, quotes, keys);
+Fresh2.Run(lib, quotes, keys);     // our own second hard set: report only
 
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

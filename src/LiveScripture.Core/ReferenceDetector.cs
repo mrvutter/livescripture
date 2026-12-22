@@ -13,6 +13,10 @@ public sealed class ReferenceDetector
 
     public ReferenceDetector(BibleVersion? limits) { _limits = limits; }
 
+    /// <summary>Live speech, not typed text: a book heard only by its typed short form ("song" for Song of Solomon,
+    /// "is" for Isaiah) is an everyday word, so like "Mark" it needs a chapter and a verse.</summary>
+    public bool Spoken { get; init; }
+
     public void SetContext(ScriptureRef r) { Context = r; _contextAt = DateTime.UtcNow; }
 
     static readonly HashSet<string> RangeWords = new() { "-", "to", "through", "thru", "till", "until" };
@@ -42,7 +46,8 @@ public sealed class ReferenceDetector
                 j = i + len;
                 r = ReadChapterVerse(toks, ref j, book, out bool saidChapter);
                 if (r == null) continue;
-                if (book.CommonWord && r.WholeChapter && !saidChapter) continue;   // "Mark 4" is too likely to be a name
+                bool everyday = book.CommonWord || Spoken && !SaidInFull(toks, i, len, book);
+                if (everyday && r.WholeChapter && !saidChapter) continue;   // "Mark 4" is too likely to be a name
                 conf = r.WholeChapter ? 0.75 : 0.95;
                 if (book.CommonWord) conf -= 0.1;
             }
@@ -88,6 +93,14 @@ public sealed class ReferenceDetector
             return new ScriptureRef(ctx.Book, ctx.Chapter, v, ReadRangeEnd(toks, ref j, v));
         }
         return null;
+    }
+
+    /// <summary>The book was heard by one of its spoken names, not only by a short form made for typing.</summary>
+    static bool SaidInFull(List<string> toks, int i, int len, BookInfo book)
+    {
+        int skip = book.IsNumbered ? 1 : 0;
+        var said = string.Join(' ', toks.Skip(i + skip).Take(len - skip));
+        return book.Spoken.Contains(said);
     }
 
     static (BookInfo? Book, int Len) MatchBook(List<string> toks, int i)

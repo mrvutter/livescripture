@@ -9,9 +9,13 @@ public sealed class ScriptureFinder
     readonly ReferenceDetector _refs;
     readonly QuoteMatcher? _quotes;
     readonly KeywordMatcher? _keys;
+    readonly PhraseMatcher? _phrases;
     readonly List<string[]> _lastFinals = new();   // the last two finished pieces of speech
     readonly List<(string[] Words, int Final)> _sentences = new();   // their sentences, for the keyword search
     int _finalNo;
+
+    static IEnumerable<string> SentencesOf(string text) =>
+        System.Text.RegularExpressions.Regex.Split(text, @"(?<=[.!?;])\s+").Where(s => s.Trim().Length > 0);
 
     static IEnumerable<string[]> Sentences(string text) =>
         System.Text.RegularExpressions.Regex.Split(text, @"(?<=[.!?;])\s+")
@@ -35,7 +39,8 @@ public sealed class ScriptureFinder
     public ScriptureFinder(BibleLibrary lib, QuoteMatcher? quotes, KeywordMatcher? keys = null)
     {
         _keys = keys;
-        _refs = new ReferenceDetector(lib.Reference);
+        _phrases = keys != null ? new PhraseMatcher(keys, quotes) : null;
+        _refs = new ReferenceDetector(lib.Reference) { Spoken = true };
         _quotes = quotes;
         _lib = lib;
     }
@@ -99,9 +104,30 @@ public sealed class ScriptureFinder
                         if (_sentences[i + len - 1].Final != _finalNo - 1) continue;   // nothing new in this run
                         var words = _sentences.Skip(i).Take(len).SelectMany(x => x.Words).ToList();
                         if (words.Count < 4) continue;
-                        if (_keys.Find(words) is { } hit && (k == null || KeywordMatcher.Strength(hit) > KeywordMatcher.Strength(k))) k = hit;
+                        if (_keys.Find(words) is not { } hit || (k != null && KeywordMatcher.Strength(hit) <= KeywordMatcher.Strength(k))) continue;
+                        // Sentences joined up must each bring some of the verse's words: otherwise one sentence is doing
+                        // all the work and the others only add chance matches ("...into your hands" + "trusting God").
+                        // A find that needs several sentences must also cover most of the verse: loose word-sharing
+                        // across a minute of announcements is chance.
+                        if (len > 1 && (hit.Coverage < 0.75 || _sentences.Skip(i).Take(len).Any(x => _keys.Coverage(hit.Key, x.Words).Matched == 0))) continue;
+                        k = hit;
                     }
-                if (k != null)
+                // The short-phrase search, on each sentence just said: a few words of a verse said as a phrase of their
+                // own ("Jesus wept", "the battle is the Lord's"), touched in passing, or a quote half-misheard.
+                // When it finds one it is preferred: it needs the verse's own words in the verse's own order.
+                PhraseMatcher.Hit? p = null;
+                if (_phrases != null)
+                    foreach (var s in SentencesOf(text))
+                        if (_phrases.Find(s) is { } h && (p == null || h.Score > p.Score)) p = h;
+                if (p != null)
+                {
+                    var (b, c, v) = BibleVersion.Unkey(p.Key);
+                    var d = new Detection(new ScriptureRef(b, c, v, v), DetectionKind.SoundsLike, Math.Min(0.85, 0.4 + 0.05 * p.Matched), "")
+                    { HeardVersion = p.Version };
+                    if (Filter(new List<Detection> { d }).Count == 1) results.Add(d);
+                    _lastFinals.Clear(); _sentences.Clear();
+                }
+                else if (k != null)
                 {
                     var (b, c, v) = BibleVersion.Unkey(k.Key);
                     var d = new Detection(new ScriptureRef(b, c, v, v), DetectionKind.SoundsLike, Math.Min(0.8, 0.4 + 0.4 * k.Coverage), "")

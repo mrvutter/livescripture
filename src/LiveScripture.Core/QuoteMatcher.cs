@@ -44,6 +44,13 @@ public sealed class QuoteMatcher
         return h;
     }
 
+    /// <summary>The verses (sorted keys, any version) that contain these three words in a row.</summary>
+    public ReadOnlySpan<int> Verses(string a, string b, string c)
+    {
+        var (lo, hi) = Range(Tri(a, b, c));
+        return _verse.AsSpan(lo, hi - lo);
+    }
+
     (int Lo, int Hi) Range(ulong h)
     {
         int lo = 0, hi = _hash.Length;
