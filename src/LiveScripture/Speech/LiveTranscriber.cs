@@ -9,7 +9,7 @@ namespace LiveScripture.Speech;
 /// Listens to a microphone and produces text as the pastor speaks.
 ///
 /// The accurate model (Qwen3-ASR) works on whole phrases, not word by word, so this:
-///  1. cuts the sound into phrases at natural pauses (or every ~12 seconds if there is no pause),
+///  1. notices when somebody speaks (see VoiceGate) and cuts the sound into phrases at natural pauses (or every ~12 seconds if there is no pause),
 ///  2. about once a second re-reads the phrase still being spoken and shows it as a grey "draft",
 ///  3. when the phrase ends, reads it once more and makes it final (black).
 /// All speech work happens on one background thread; if the PC falls behind, drafts are skipped, never finals.
@@ -18,7 +18,8 @@ public sealed class LiveTranscriber : IDisposable
 {
     const int Rate = 16000;
     const int FrameMs = 30, FrameLen = Rate * FrameMs / 1000;
-    const int PreRollFrames = 12;          // 0.36 s kept from before speech starts
+    const int PreRollFrames = 16;          // 0.48 s kept from before speech is noticed
+    const int LeastVoiceFrames = 7;        // 0.21 s: anything shorter is a knock or a cough, not a word
     const int EndSilenceFrames = 22;       // 0.66 s of quiet ends a phrase
     const int MaxPhraseFrames = 400;       // 12 s: cut at the quietest moment of the last 3 s
     static readonly TimeSpan DraftEvery = TimeSpan.FromMilliseconds(900);
@@ -34,14 +35,14 @@ public sealed class LiveTranscriber : IDisposable
     // capture state: the microphone's thread fills it, and switching microphones empties it, so both take this lock
     readonly object _capture = new();
     readonly object _switching = new();   // one opening or closing at a time
-    const float StartNoise = 0.004f;
+    readonly VoiceGate _gate = new();
     readonly List<float> _frameBuf = new();
     readonly Queue<float[]> _preRoll = new();
     readonly List<float[]> _phrase = new();
     readonly List<float> _phraseEnergy = new();
     bool _inSpeech;
     int _silentFrames;
-    float _noiseFloor = StartNoise;
+    int _voiceFrames;
     DateTime _lastDraft = DateTime.MinValue;
     long _phraseId;
 
@@ -87,7 +88,7 @@ public sealed class LiveTranscriber : IDisposable
         var m = new WaveInEvent { DeviceNumber = index, WaveFormat = new WaveFormat(Rate, 16, 1), BufferMilliseconds = 60, NumberOfBuffers = 4 };
         m.DataAvailable += OnAudio;
         m.RecordingStopped += (_, e) => { if (e.Exception != null && ReferenceEquals(m, _mic)) Problem?.Invoke("Microphone stopped: " + e.Exception.Message); };
-        lock (_capture) { _mic = m; _noiseFloor = StartNoise; }
+        lock (_capture) { _mic = m; _gate.Reset(); }
         try { m.StartRecording(); }
         catch { lock (_capture) _mic = null; m.Dispose(); throw; }
         Volatile.Write(ref _lastSound, Environment.TickCount64);
@@ -124,24 +125,31 @@ public sealed class LiveTranscriber : IDisposable
         }
     }
 
+    /// <summary>For tests: hears a recording (16 kHz) as if it came from the microphone, then ends the last phrase.</summary>
+    internal void Hear(float[] pcm)
+    {
+        lock (_capture)
+        {
+            for (int i = 0; i + FrameLen <= pcm.Length; i += FrameLen) OnFrame(pcm.AsSpan(i, FrameLen).ToArray());
+            if (_inSpeech) EndPhrase(_phrase.Count);
+        }
+    }
+
     void OnFrame(float[] f)
     {
         double sum = 0; foreach (var s in f) sum += s * s;
         float rms = (float)Math.Sqrt(sum / f.Length);
         Level?.Invoke(Math.Min(1f, rms * 8));
 
-        // Follow the room's background noise slowly; speech is clearly louder than it.
-        if (!_inSpeech) _noiseFloor = rms < _noiseFloor ? _noiseFloor * 0.9f + rms * 0.1f : _noiseFloor * 0.995f + rms * 0.005f;
-        float threshold = Math.Max(0.008f, _noiseFloor * 3f);
-        bool loud = rms > threshold;
+        var (starts, loud, loudness) = _gate.Next(f);
 
         if (!_inSpeech)
         {
             _preRoll.Enqueue(f);
             if (_preRoll.Count > PreRollFrames) _preRoll.Dequeue();
-            if (loud)
+            if (starts)
             {
-                _inSpeech = true; _silentFrames = 0; _phraseId++;
+                _inSpeech = true; _silentFrames = 0; _voiceFrames = 3; _phraseId++;
                 _phrase.Clear(); _phraseEnergy.Clear();
                 foreach (var p in _preRoll) { _phrase.Add(p); _phraseEnergy.Add(0); }
                 _preRoll.Clear();
@@ -149,7 +157,8 @@ public sealed class LiveTranscriber : IDisposable
             return;
         }
 
-        _phrase.Add(f); _phraseEnergy.Add(rms);
+        _phrase.Add(f); _phraseEnergy.Add(loudness);
+        if (loud) _voiceFrames++;
         _silentFrames = loud ? 0 : _silentFrames + 1;
 
         if (_silentFrames >= EndSilenceFrames) { EndPhrase(_phrase.Count); return; }
@@ -175,7 +184,7 @@ public sealed class LiveTranscriber : IDisposable
         var rest = _phrase.Skip(frames).ToList();
         var restE = _phraseEnergy.Skip(frames).ToList();
         _pendingDraft = null;
-        if (frames > 15) _jobs.Add(new Job(_phraseId, audio, true));
+        if (frames > 15 && _voiceFrames >= LeastVoiceFrames) _jobs.Add(new Job(_phraseId, audio, true));
         _draftSignal.Set();
         if (rest.Count > 0)
         {
@@ -183,7 +192,7 @@ public sealed class LiveTranscriber : IDisposable
             _phraseId++;
             _phrase.Clear(); _phrase.AddRange(rest);
             _phraseEnergy.Clear(); _phraseEnergy.AddRange(restE);
-            _silentFrames = 0;
+            _silentFrames = 0; _voiceFrames = LeastVoiceFrames;   // still the same voice
         }
         else { _inSpeech = false; _phrase.Clear(); _phraseEnergy.Clear(); }
     }
@@ -192,7 +201,17 @@ public sealed class LiveTranscriber : IDisposable
     {
         var a = new float[count * FrameLen];
         for (int i = 0; i < count; i++) Array.Copy(frames[i], 0, a, i * FrameLen, FrameLen);
+        Lift(a);
         return a;
+    }
+
+    /// <summary>Brings a whisper or a far voice up to a normal speaking level. Loud speech is left as it is.</summary>
+    static void Lift(float[] a)
+    {
+        float peak = 0; foreach (var x in a) peak = Math.Max(peak, Math.Abs(x));
+        if (peak is < 0.0005f or > 0.3f) return;
+        float gain = Math.Min(100f, 0.5f / peak);
+        for (int i = 0; i < a.Length; i++) a[i] *= gain;
     }
 
     void Work()
