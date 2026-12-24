@@ -5,7 +5,7 @@ using LiveScripture.Speech;
 
 namespace LiveScripture;
 
-/// <summary>Settings › Speech model: "Get the most accurate listening file". The only moment the app uses the internet.</summary>
+/// <summary>Settings › Speech model: "Get the most accurate listening file".</summary>
 public partial class MainWindow
 {
     CancellationTokenSource? _getModel;

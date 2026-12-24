@@ -1,9 +1,9 @@
 # Live Scripture privacy policy
 
-Last updated: 21 December 2026. Publisher: Vutter Limited.
+Last updated: 24 December 2026. Publisher: Vutter Limited.
 
-Live Scripture works entirely on your own computer. It uses the internet only if you ask it to, for one thing: to download
-the more accurate listening file (see below).
+Live Scripture does all its work on your own computer. It uses the internet for two things only: to see whether a newer
+version is out, and to download the more accurate listening file if you ask for it (see below).
 
 - **Microphone.** The app listens only while you press **Start listening**, and stops when you press it again. The sound
   is turned into text on your computer and is never recorded to a file or sent anywhere.
@@ -14,6 +14,10 @@ the more accurate listening file (see below).
 - **The more accurate listening file.** Only if you press **Get the most accurate listening file** in Settings, the app
   downloads that file (2.2 GB) from Hugging Face, a public library of speech models. The request contains nothing about
   you, your church or your sermons. Once it is downloaded, the app works offline again.
+- **Updates.** About once a day, when there is internet, the app asks its public page on GitHub which version is the
+  newest. The request says only which version of the app is asking; as with any website, GitHub sees the internet address
+  it comes from. Nothing is downloaded or installed until you press the button. You can switch this off in Settings, under
+  **Updates**. The Microsoft Store version does not do this: the Store updates it.
 - **Nothing else.** No account, no advertising, no analytics, no tracking, and nothing is shared with Vutter Limited or
   anyone else.
 

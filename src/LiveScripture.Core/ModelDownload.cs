@@ -12,8 +12,8 @@ public sealed record ModelFile(string FileName, string Url, long Size, string Sh
 public readonly record struct DownloadProgress(long Done, long Total, bool Checking);
 
 /// <summary>
-/// Fetches a speech model into the user's own Models folder. The app is offline at every other moment; this runs only
-/// when the operator presses the button for it, and sends nothing but the request for the file.
+/// Fetches a speech model into the user's own Models folder. This runs only when the operator
+/// presses the button for it, and sends nothing but the request for the file.
 ///  - The file arrives as "name.part", so the app never offers or loads a half-finished model.
 ///  - A dropped connection carries on from where it stopped, also after the app is closed and opened again.
 ///  - The finished file must match its size and fingerprint before it is renamed and used.
@@ -120,7 +120,7 @@ public static class ModelDownload
     }
 
     /// <summary>Tries IPv4 addresses first: on some networks IPv6 has no route and a connection would hang before falling back.</summary>
-    static SocketsHttpHandler Ipv4First() => new()
+    internal static SocketsHttpHandler Ipv4First() => new()
     {
         AutomaticDecompression = DecompressionMethods.None,
         ConnectTimeout = TimeSpan.FromSeconds(20),

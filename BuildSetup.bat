@@ -1,5 +1,5 @@
 @echo off
-rem Makes dist\LiveScripture-Setup.exe: the standard Windows setup for Live Scripture.
+rem Makes dist\LiveScripture-Setup.exe, the standard Windows setup for Live Scripture, and dist\LiveScripture-Update.exe.
 rem Needs the .NET 8 SDK (https://dotnet.microsoft.com/download) and Inno Setup 6 (https://jrsoftware.org/isinfo.php).
 rem Put the light speech model (.gguf) in a folder named Models beside this file first.
 setlocal
@@ -11,4 +11,6 @@ if not exist "Models\*.gguf" (echo Put a speech model in the Models folder first
 if exist publish rmdir /s /q publish
 dotnet publish src\LiveScripture\LiveScripture.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=none -o publish || exit /b 1
 "%ISCC%" /Qp %* setup\LiveScripture.iss || exit /b 1
+rem The small one, for computers that have the app already. Leave it out of a release that changes the speech model.
+"%ISCC%" /Qp /DUpdate %* setup\LiveScripture.iss || exit /b 1
 echo Done.

@@ -140,6 +140,7 @@ public partial class MainWindow : Window
         FullRadio.IsChecked = !_s.LowerThird; LowerRadio.IsChecked = _s.LowerThird;
         TopCheck.IsChecked = _s.KeepOnTop; AutoCheck.IsChecked = _s.AutoLive; SaveCheck.IsChecked = _s.SaveTranscript;
         ShowAppearance();
+        SetUpUpdates();
         foreach (var b in Books.All) BookBox.Items.Add(b.Name);
         RefreshScreens();
         ApplyAspect();
@@ -855,6 +856,7 @@ public partial class MainWindow : Window
         _s.KeepOnTop = TopCheck.IsChecked == true;
         _s.AutoLive = AutoCheck.IsChecked == true;
         _s.SaveTranscript = SaveCheck.IsChecked == true;
+        _s.LookForUpdates = UpdateCheckBox.IsChecked == true;
         _s.Save();
         if (_onScreen) RenderOnAir();
     }

@@ -302,7 +302,7 @@ public partial class MainWindow
 
     void FitToWidth()
     {
-        LookLabel.Visibility = ActualWidth < 1160 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateLabel.Visibility = LookLabel.Visibility = ActualWidth < 1160 ? Visibility.Collapsed : Visibility.Visible;
         NotesLabel.Text = ActualWidth < 1300 ? "Notes" : "Sermon notes";
         SelWhy.Visibility = ActualWidth < 1300 ? Visibility.Collapsed : Visibility.Visible;   // the Found list says it too
         MicBox.Width = ActualWidth < 1160 ? 120 : 200;

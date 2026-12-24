@@ -22,6 +22,9 @@ public sealed class Settings
     public bool AutoLive { get; set; } = true;
     /// <summary>Dark, Light, or System (match Windows).</summary>
     public string Appearance { get; set; } = "Dark";
+    /// <summary>Ask about once a day whether a newer version is out.</summary>
+    public bool LookForUpdates { get; set; } = true;
+    public DateTime? LastUpdateCheck { get; set; }
     public bool SaveTranscript { get; set; } = true;
     public SlideStyle Style { get; set; } = new();
     /// <summary>1 = the projected font has been moved from the old standard (Segoe UI) to Tahoma. Done once, so a font

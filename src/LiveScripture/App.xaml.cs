@@ -51,6 +51,12 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        if (e.Args.Length >= 4 && e.Args[0] == "--snapshot" && e.Args[2] == "--hear")
+        {
+            try { LiveScripture.MainWindow.HearTest(e.Args[1], e.Args[3], e.Args.Length > 4 ? e.Args[4] : null); } catch (Exception ex) { Log(ex); }
+            Shutdown();
+            return;
+        }
         if (e.Args.Length >= 3 && e.Args[0] == "--snapshot" && e.Args[2] == "--splash")
         {
             var t = new MainWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000, ShowInTaskbar = false, ShowActivated = false };
@@ -66,7 +72,7 @@ public partial class App : Application
             // Test mode: off-screen, never focused, closes itself.
             var w = new MainWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000, ShowInTaskbar = false, ShowActivated = false };
             w.Show();
-            w.Dispatcher.BeginInvoke(async () => { try { int g = Array.IndexOf(e.Args, "--get-model"); if (g > 0 && g + 3 < e.Args.Length) await w.GetModelTestAsync(e.Args[1], e.Args[g + 1], long.Parse(e.Args[g + 2]), e.Args[g + 3]); else if (e.Args.Contains("--store")) await w.StorePicturesAsync(e.Args[1]); else if (e.Args.Contains("--film")) await w.FilmPicturesAsync(e.Args[1]); else if (e.Args.Contains("--looks")) await w.LooksPicturesAsync(e.Args[1]); else if (e.Args.Contains("--mics")) await w.MicTestAsync(e.Args[1], Array.IndexOf(e.Args, "--open") is int o and > 0 && o + 1 < e.Args.Length ? e.Args[o + 1] : null); else if (e.Args.Contains("--long")) await w.LongServiceAsync(e.Args[1]); else await w.DemoSnapshotAsync(e.Args[1]); } catch (Exception ex) { Log(ex); } Shutdown(); });
+            w.Dispatcher.BeginInvoke(async () => { try { int g = Array.IndexOf(e.Args, "--get-model"); if (g > 0 && g + 3 < e.Args.Length) await w.GetModelTestAsync(e.Args[1], e.Args[g + 1], long.Parse(e.Args[g + 2]), e.Args[g + 3]); else if (e.Args.Contains("--store")) await w.StorePicturesAsync(e.Args[1]); else if (e.Args.Contains("--film")) await w.FilmPicturesAsync(e.Args[1]); else if (e.Args.Contains("--looks")) await w.LooksPicturesAsync(e.Args[1]); else if (e.Args.Contains("--mics")) await w.MicTestAsync(e.Args[1], Array.IndexOf(e.Args, "--open") is int o and > 0 && o + 1 < e.Args.Length ? e.Args[o + 1] : null); else if (e.Args.Contains("--updates")) await w.UpdateTestAsync(e.Args[1]); else if (e.Args.Contains("--long")) await w.LongServiceAsync(e.Args[1]); else await w.DemoSnapshotAsync(e.Args[1]); } catch (Exception ex) { Log(ex); } Shutdown(); });
             return;
         }
         // The loading screen first (as big programs do): it gets the voice model ready, so Start listening is instant.
@@ -95,6 +101,21 @@ public partial class App : Application
             main.Show();
             main.Activate();
         }, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>The downloaded setup of a newer version, started once this app has let go of everything.</summary>
+    public static string? RunAfterExit { get; set; }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        base.OnExit(e);
+        if (RunAfterExit == null || Settings.ReadOnly) return;
+        try
+        {
+            _instance?.ReleaseMutex(); _instance?.Dispose();   // setup looks for this name to see whether the app is still open
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(RunAfterExit) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex) { Log(ex); }
     }
 
     public static void Log(Exception? ex)

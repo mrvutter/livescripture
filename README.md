@@ -8,7 +8,12 @@ A verse they only **quote** waits for the operator. It works fully offline, on W
 
 Open **LiveScripture-Setup** and follow the usual steps: Next, Install, Finish. It has everything the app needs to
 listen, so it works without internet and without an administrator password. It adds shortcuts to the Desktop and Start
-menu. A newer setup updates the app and keeps your settings. To remove it: Windows Settings, Apps, Live Scripture.
+menu. To remove it: Windows Settings, Apps, Live Scripture.
+
+**Updates.** About once a day, when there is internet, the app looks whether a newer version is out. If so, an **Update**
+button appears at the top; it never interrupts, and it will not close the app while you are listening or a verse is up. You
+can also press **Check now** in Settings, under Updates, or switch the daily look off there. A setup run by hand says which version it found
+and what it will become. Settings, Bibles and sermon notes stay. (The Microsoft Store updates its own version.)
 
 ## Why Windows may warn about it, and how that goes away
 

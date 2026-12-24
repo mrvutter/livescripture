@@ -176,6 +176,10 @@
                             <TextBlock x:Name="LookLabel" Text="Screen look" VerticalAlignment="Center" Margin="8,0,0,0"/>
                         </StackPanel>
                     </Button>
+                    <Button x:Name="UpdateButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" VerticalAlignment="Center" Margin="0,0,4,0" Click="Update_Click" Visibility="Collapsed"
+                            ToolTip="A newer Live Scripture is out">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" Style="{StaticResource Ico}"/><TextBlock x:Name="UpdateLabel" VerticalAlignment="Center"/></StackPanel>
+                    </Button>
                 </DockPanel>
             </Border>
 
@@ -510,7 +514,7 @@
                         <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" FontSize="12" Content="&#xE711;" Click="Settings_Click" ToolTip="Close (Esc)" AutomationProperties.Name="Close settings"/>
                         <TextBlock Text="Settings" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     </DockPanel>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="24,0,20,24">
                             <TextBlock Style="{StaticResource Head}" Text="Appearance" Margin="0,0,0,8"/>
                             <Border Style="{StaticResource SegmentTrack}" HorizontalAlignment="Left">
@@ -562,6 +566,25 @@
                             <Button Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="0,10,0,0" Click="BibleFolder_Click" ToolTip="Add the Bible versions your church has. They are kept on this computer only.">
                             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE838;" Style="{StaticResource Ico}"/><TextBlock Text="Add Bibles…" VerticalAlignment="Center"/></StackPanel>
                         </Button>
+
+                            <Border Height="1" Background="{DynamicResource B.Line}" Margin="0,20"/>
+                            <TextBlock Style="{StaticResource Head}" Text="Updates" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="UpdateText" Foreground="{DynamicResource B.Soft}" FontSize="13" LineHeight="20" TextWrapping="Wrap"/>
+                            <StackPanel x:Name="UpdateButtons" Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button x:Name="UpdateCheckButton" Style="{StaticResource Quiet}" Click="UpdateCheck_Click" Content="Check now"/>
+                                <Button x:Name="UpdateGetButton" Style="{StaticResource Primary}" Click="UpdateGet_Click" Visibility="Collapsed">
+                                    <TextBlock x:Name="UpdateGetText"/>
+                                </Button>
+                                <Button x:Name="UpdateNewsButton" Style="{StaticResource Ghost}" Margin="8,0,0,0" Click="UpdateNews_Click" Content="What is new" Visibility="Collapsed"/>
+                            </StackPanel>
+                            <StackPanel x:Name="UpdateProgress" Visibility="Collapsed">
+                                <ProgressBar x:Name="UpdateBar" Height="4" Maximum="1" Foreground="{DynamicResource B.Accent}"/>
+                                <DockPanel Margin="0,8,0,0">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="Stop" Margin="8,0,0,0" Click="UpdateStop_Click"/>
+                                    <TextBlock x:Name="UpdateStatus" Style="{StaticResource Small}" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </StackPanel>
+                            <CheckBox x:Name="UpdateCheckBox" Style="{StaticResource Switch}" Content="Look for a new version once a day" Checked="Options_Changed" Unchecked="Options_Changed" Margin="0,16,0,0"/>
                         </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
