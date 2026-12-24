@@ -4,7 +4,14 @@ Live Scripture listens to the sermon, writes down what the pastor says as they s
 Bible verses they name or read out. A verse the pastor **names** goes on the projector by itself.
 A verse they only **quote** waits for the operator. It works fully offline, on Windows 10 and 11.
 
-## Install
+## Get it free
+
+- **[Get it from the Microsoft Store](https://apps.microsoft.com/detail/9NZQNPK9C0XS)**: the easiest way. Updates arrive by themselves.
+- **[Download the setup](https://github.com/mrvutter/livescripture/releases/latest/download/LiveScripture-Setup.exe)** (789 MB):
+  for computers without the Store, or to carry on a USB stick to a church without internet. Windows may say the publisher is
+  unknown: choose **More info**, then **Run anyway**.
+
+## Install the downloaded setup
 
 Open **LiveScripture-Setup** and follow the usual steps: Next, Install, Finish. It has everything the app needs to
 listen, so it works without internet and without an administrator password. It adds shortcuts to the Desktop and Start
