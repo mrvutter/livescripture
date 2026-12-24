@@ -25,7 +25,9 @@ Apps installed from the **Microsoft Store** never get that warning, because Micr
   each church adds the ones it is licensed to use, from the Bible files of its presentation software already on the
   computer or with **Add Bibles** in Settings. The app keeps its own copy on that computer and never sends it anywhere.
   It knows AMP, AMPC, GNT, KJV, MSG, NIV, NKJV and NLT. Check that your licence covers showing them this way.
-- A microphone. A feed from the sound desk is much better than a laptop's own microphone.
+- A microphone. A feed from the sound desk is much better than a laptop's own microphone. Microphones and sound cards can be
+  plugged in or pulled out while the app is open: new ones appear in the list, and if the one in use is pulled out, the app moves to
+  the computer's normal microphone until it is back.
 
 ## On Sunday
 

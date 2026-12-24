@@ -8,7 +8,7 @@
     <RootNamespace>LiveScripture</RootNamespace>
     <AssemblyName>LiveScripture</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.3.3</Version>
+    <Version>1.3.4</Version>
     <AssemblyTitle>Live Scripture</AssemblyTitle>
     <Product>Live Scripture</Product>
     <Company>Vutter Limited</Company>

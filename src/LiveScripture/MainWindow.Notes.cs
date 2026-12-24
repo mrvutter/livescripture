@@ -33,7 +33,7 @@ public static class Rich
 public sealed record NoteBlock(string? Heading, string Marked);
 
 /// <summary>Everything a long service needs besides finding verses: the record of the sermon, the notes made from it,
-/// keeping the computer awake and bringing a lost microphone back.</summary>
+/// and keeping the computer awake.</summary>
 public partial class MainWindow
 {
     // ---------------- The record of the sermon ----------------
@@ -269,18 +269,12 @@ public partial class MainWindow
 
     // ---------------- Hours at a time ----------------
 
-    string? _micName;
-    bool _fixingMic;
-    DispatcherTimer? _micWatch;
-
     void ShowListening()
     {
         ListenText.Text = _listening ? "Stop listening" : "Start listening";
         ListenMark.CornerRadius = new CornerRadius(_listening ? 1.5 : 4);
         ListenButton.Style = (Style)FindResource(_listening ? "Quiet" : "Primary");   // bright only while it is the next thing to do
         KeepAwake();
-        if (_micWatch == null) { _micWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; _micWatch.Tick += (_, _) => WatchMicrophone(); }
-        _micWatch.IsEnabled = _listening;
     }
 
     /// <summary>Windows must not go to sleep or switch the screens off while the app listens or shows a verse.</summary>
@@ -290,28 +284,6 @@ public partial class MainWindow
         Native.SetThreadExecutionState(_listening || _onScreen
             ? Native.ES_CONTINUOUS | Native.ES_SYSTEM_REQUIRED | Native.ES_DISPLAY_REQUIRED
             : Native.ES_CONTINUOUS);
-    }
-
-    /// <summary>A pulled cable or a dead wireless pack must not end the transcript: keep trying until the same microphone is back.</summary>
-    void WatchMicrophone()
-    {
-        if (!_listening || _live == null || _live.SinceSound < TimeSpan.FromSeconds(5)) return;
-        StatusText.Text = "No sound is arriving from the microphone. Check its cable; listening carries on by itself when it is back.";
-        LevelBar.Value = 0;
-        var now = LiveTranscriber.Microphones();
-        int i = _micName == null ? -1 : now.IndexOf(_micName);
-        if (i < 0) return;   // not back yet
-        _fixingMic = true;
-        try
-        {
-            MicBox.Items.Clear();
-            foreach (var m in now) MicBox.Items.Add(m);
-            MicBox.SelectedIndex = i;
-            _live.Start(i);
-            StatusText.Text = "The microphone is back. Listening.";
-        }
-        catch (Exception ex) { App.Log(ex); }
-        finally { _fixingMic = false; }
     }
 
     /// <summary>A panel slides in a little way from its edge. It closes at once, and so does everything the keyboard does.</summary>

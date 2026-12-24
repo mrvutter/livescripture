@@ -128,10 +128,7 @@ public partial class MainWindow : Window
             b.Click += Version_Click;
             VersionPanel.Children.Add(b);
         }
-        var mics = LiveTranscriber.Microphones();
-        foreach (var m in mics) MicBox.Items.Add(m);
-        if (mics.Count == 0) MicBox.Items.Add("(no microphone found)");
-        MicBox.SelectedIndex = Math.Clamp(_s.MicIndex, 0, Math.Max(0, MicBox.Items.Count - 1));
+        SetUpMics();
 
         foreach (var m in SpeechModel.FindOnThisPc(_s.ModelPath)) ModelBox.Items.Add(m);
         if (ModelBox.Items.Count == 0) ModelBox.Items.Add("(no speech model found — use Browse…)");
@@ -235,9 +232,10 @@ public partial class MainWindow : Window
     async void Listen_Click(object sender, RoutedEventArgs e)
     {
         if (_loadingEngine) return;
+        if (!_listening && _openingMic) { StatusText.Text = "Windows is still opening the microphone. Try again in a moment."; return; }
         if (_listening) { StopListening(); return; }
         if (ModelBox.SelectedItem is not SpeechModel model) { StatusText.Text = "No speech model found. Choose one in Settings (the gear, top right)."; return; }
-        if (MicBox.Items.Count == 0 || LiveTranscriber.Microphones().Count == 0) { StatusText.Text = "No microphone found."; return; }
+        if (MicBox.SelectedItem is not Mic) { StatusText.Text = "No microphone found."; return; }
 
         SpeechEngine engine;
         var load = EngineFor(model.Path);
@@ -269,8 +267,14 @@ public partial class MainWindow : Window
         _live.Timing += (took, len) => Dispatcher.BeginInvoke(() =>
             StatusText.Text = $"Listening — last phrase ({len.TotalSeconds:F0}s of speech) read in {took.TotalSeconds:F1}s"
                 + (_live?.FinalsWaiting > 2 ? "  ⚠ falling behind: choose a faster model" : ""));
-        try { _live.Start(MicBox.SelectedIndex); _micName = MicBox.SelectedItem as string; }
-        catch (Exception ex) { App.Log(ex); StatusText.Text = "Microphone could not start: " + ex.Message; return; }
+        // Asked again here: the list may have changed while the voice model loaded.
+        if (MicBox.SelectedItem is not Mic mic) { StatusText.Text = "No microphone found."; return; }
+        _loadingEngine = true; ListenButton.IsEnabled = false; ListenText.Text = "Getting ready…";
+        bool open;
+        try { open = await OpenMic(mic, starting: true); }
+        finally { _loadingEngine = false; ListenButton.IsEnabled = true; ShowListening(); }
+        if (!open) return;
+        _wantedMic ??= mic;   // unplugged and plugged in again, it is the one to go back to
 
         _listening = true;
         ShowListening();
@@ -311,8 +315,8 @@ public partial class MainWindow : Window
 
     void StopListening()
     {
-        _live?.Stop();
-        _listening = false;
+        if (!_openingMic) _live?.Stop();   // otherwise it is closed as soon as Windows has finished opening it
+        _listening = false; _openMic = null;
         LevelBar.Value = 0;
         ShowListening();
         StatusText.Text = "Stopped listening." + (_s.SaveTranscript && _raw.Count > 0 ? " The transcript is saved in Documents › Live Scripture; sermon notes follow in a few seconds." : "");
@@ -819,14 +823,6 @@ public partial class MainWindow : Window
         ApplyAspect();
         RenderSelected();
         if (_onScreen) RenderOnAir();
-    }
-
-    void Mic_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_ready) return;
-        if (_fixingMic) return;
-        _s.MicIndex = MicBox.SelectedIndex; _s.Save();
-        if (_listening && _live != null) { try { _live.Start(MicBox.SelectedIndex); _micName = MicBox.SelectedItem as string; } catch (Exception ex) { StatusText.Text = "Microphone: " + ex.Message; } }
     }
 
     void Model_Changed(object sender, SelectionChangedEventArgs e)

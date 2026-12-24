@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using LiveScripture.Core;
 using NAudio.Wave;
 
 namespace LiveScripture.Speech;
@@ -23,21 +24,24 @@ public sealed class LiveTranscriber : IDisposable
     static readonly TimeSpan DraftEvery = TimeSpan.FromMilliseconds(900);
 
     readonly SpeechEngine _engine;
-    WaveInEvent? _mic;
+    volatile WaveInEvent? _mic;
     readonly Thread _worker;
     readonly BlockingCollection<Job> _jobs = new();
     volatile Job? _pendingDraft;
     readonly AutoResetEvent _draftSignal = new(false);
-    bool _disposed;
+    volatile bool _closing, _disposed;   // closing: no microphone may be opened any more; disposed: the speech thread may end
 
-    // capture state (mic thread only)
+    // capture state: the microphone's thread fills it, and switching microphones empties it, so both take this lock
+    readonly object _capture = new();
+    readonly object _switching = new();   // one opening or closing at a time
+    const float StartNoise = 0.004f;
     readonly List<float> _frameBuf = new();
     readonly Queue<float[]> _preRoll = new();
     readonly List<float[]> _phrase = new();
     readonly List<float> _phraseEnergy = new();
     bool _inSpeech;
     int _silentFrames;
-    float _noiseFloor = 0.004f;
+    float _noiseFloor = StartNoise;
     DateTime _lastDraft = DateTime.MinValue;
     long _phraseId;
 
@@ -68,40 +72,55 @@ public sealed class LiveTranscriber : IDisposable
         _worker.Start();
     }
 
-    public static List<string> Microphones()
+    /// <summary>Listens to this microphone. The one before it, if any, is closed first; what was being said is kept.</summary>
+    public void Start(Mic mic)
     {
-        var l = new List<string>();
-        for (int i = 0; i < WaveInEvent.DeviceCount; i++) l.Add(WaveInEvent.GetCapabilities(i).ProductName);
-        return l;
+        lock (_switching) Open(mic);
     }
 
-    public void Start(int deviceIndex)
+    void Open(Mic mic)
     {
-        Stop();
-        _mic = new WaveInEvent { DeviceNumber = deviceIndex, WaveFormat = new WaveFormat(Rate, 16, 1), BufferMilliseconds = 60, NumberOfBuffers = 4 };
-        _mic.DataAvailable += OnAudio;
-        _mic.RecordingStopped += (_, e) => { if (e.Exception != null) Problem?.Invoke("Microphone stopped: " + e.Exception.Message); };
-        _mic.StartRecording();
+        Close();
+        if (_closing) throw new ObjectDisposedException(nameof(LiveTranscriber));
+        int index = MicList.IndexOf(mic);   // looked up now: places in the list move when something is plugged in or pulled out
+        if (index < 0) throw new InvalidOperationException("it is no longer plugged in");
+        var m = new WaveInEvent { DeviceNumber = index, WaveFormat = new WaveFormat(Rate, 16, 1), BufferMilliseconds = 60, NumberOfBuffers = 4 };
+        m.DataAvailable += OnAudio;
+        m.RecordingStopped += (_, e) => { if (e.Exception != null && ReferenceEquals(m, _mic)) Problem?.Invoke("Microphone stopped: " + e.Exception.Message); };
+        lock (_capture) { _mic = m; _noiseFloor = StartNoise; }
+        try { m.StartRecording(); }
+        catch { lock (_capture) _mic = null; m.Dispose(); throw; }
         Volatile.Write(ref _lastSound, Environment.TickCount64);
     }
 
-    public void Stop()
+    public void Stop() { lock (_switching) Close(); }
+
+    void Close()
     {
-        if (_mic == null) return;
-        try { _mic.StopRecording(); } catch { }
-        _mic.Dispose();
-        _mic = null;
-        if (_inSpeech) EndPhrase(_phrase.Count);
-        _inSpeech = false;
+        var m = _mic;
+        if (m == null) return;
+        lock (_capture)   // from here on, sound still arriving from the old microphone is ignored
+        {
+            _mic = null;
+            if (_inSpeech) EndPhrase(_phrase.Count);
+            _inSpeech = false;
+            _frameBuf.Clear(); _preRoll.Clear();
+        }
+        try { m.StopRecording(); } catch { }   // already gone when it was pulled out
+        try { m.Dispose(); } catch { }
     }
 
     void OnAudio(object? sender, WaveInEventArgs e)
     {
-        Volatile.Write(ref _lastSound, Environment.TickCount64);
-        for (int i = 0; i + 1 < e.BytesRecorded; i += 2)
+        lock (_capture)
         {
-            _frameBuf.Add(BitConverter.ToInt16(e.Buffer, i) / 32768f);
-            if (_frameBuf.Count == FrameLen) { OnFrame(_frameBuf.ToArray()); _frameBuf.Clear(); }
+            if (!ReferenceEquals(sender, _mic)) return;   // the last sound of a microphone just switched away from
+            Volatile.Write(ref _lastSound, Environment.TickCount64);
+            for (int i = 0; i + 1 < e.BytesRecorded; i += 2)
+            {
+                _frameBuf.Add(BitConverter.ToInt16(e.Buffer, i) / 32768f);
+                if (_frameBuf.Count == FrameLen) { OnFrame(_frameBuf.ToArray()); _frameBuf.Clear(); }
+            }
         }
     }
 
@@ -209,6 +228,7 @@ public sealed class LiveTranscriber : IDisposable
     /// while it is still reading a phrase.</summary>
     public void Dispose()
     {
+        _closing = true;
         Stop();
         _disposed = true;
         _draftSignal.Set();

@@ -6,6 +6,10 @@ namespace LiveScripture;
 public sealed class Settings
 {
     public string Version { get; set; } = "NKJV";
+    /// <summary>The chosen microphone. Null until one is chosen by hand.</summary>
+    public string? MicId { get; set; }
+    public string? MicName { get; set; }
+    /// <summary>Only read, from settings saved before 1.3.4: its place in the list, which changes as microphones come and go.</summary>
     public int MicIndex { get; set; } = 0;
     public string? ModelPath { get; set; }
     /// <summary>Where the Bible files are, when not in the usual folder.</summary>
