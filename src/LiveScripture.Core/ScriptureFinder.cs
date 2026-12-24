@@ -127,13 +127,25 @@ public sealed class ScriptureFinder
                     if (Filter(new List<Detection> { d }).Count == 1) results.Add(d);
                     _lastFinals.Clear(); _sentences.Clear();
                 }
-                else if (k != null)
+                else
                 {
-                    var (b, c, v) = BibleVersion.Unkey(k.Key);
-                    var d = new Detection(new ScriptureRef(b, c, v, v), DetectionKind.SoundsLike, Math.Min(0.8, 0.4 + 0.4 * k.Coverage), "")
-                    { HeardVersion = k.Version };
-                    if (Filter(new List<Detection> { d }).Count == 1) results.Add(d);
-                    _lastFinals.Clear(); _sentences.Clear();
+                    // Not in the Bible's own words in their own order: perhaps it was told in other words ("24 elders bow").
+                    MeaningMatcher.Hit? told = null;
+                    if (results.Count == 0)
+                        foreach (var s in SentencesOf(text))
+                            if ((_keys.Meanings.Find(s) ?? (k != null ? _keys.Meanings.Rather(s) : null)) is { } h && (told == null || h.Score > told.Score)) told = h;
+                    // The keyword search knows more about word order, so it wins, unless it points at a verse seldom quoted
+                    // and this one at a well-known verse.
+                    if (k != null && (told == null || !told.WellKnown || WellKnownVerses.Has(k.Key))) told = null;
+                    else k = null;
+                    if ((k?.Key ?? told?.Key) is { } key)
+                    {
+                        var (b, c, v) = BibleVersion.Unkey(key);
+                        double sure = k != null ? Math.Min(0.8, 0.4 + 0.4 * k.Coverage) : Math.Min(0.7, 0.35 + 0.35 * told!.HeardShare);
+                        var d = new Detection(new ScriptureRef(b, c, v, v), DetectionKind.SoundsLike, sure, "") { HeardVersion = k?.Version };
+                        if (Filter(new List<Detection> { d }).Count == 1) results.Add(d);
+                        _lastFinals.Clear(); _sentences.Clear();
+                    }
                 }
             }
         }

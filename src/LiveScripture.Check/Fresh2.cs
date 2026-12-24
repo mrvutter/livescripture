@@ -39,7 +39,7 @@ static class Fresh2
         C("The new pastor told the old one, he must increase, but I must decrease, and everybody clapped.", "John 3:30"),
     };
 
-    static readonly string[] Negatives =
+    internal static readonly string[] Negatives =
     {
         "Sit with your family.", "Turn off your phones.", "Come closer.", "Look around you.", "Is the microphone on?",
         "Can you hear me?", "Hold on a second.", "Give me your attention.", "Pick up your Bible.", "Read with me.",

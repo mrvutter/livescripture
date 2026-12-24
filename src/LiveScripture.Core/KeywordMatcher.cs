@@ -30,6 +30,8 @@ public sealed class KeywordMatcher
     public IReadOnlyList<BibleVersion> Bibles => _bibles;
     /// <summary>Tables for the short-phrase search (<see cref="PhraseMatcher"/>).</summary>
     public PhraseIndex Phrases { get; private set; } = null!;
+    /// <summary>The search for verses told in other words.</summary>
+    public MeaningMatcher Meanings { get; private set; } = null!;
     /// <summary>The search-term number of a word, or -1 for little words and words in no Bible.</summary>
     public int TermIdOf(string w) => Term(w.ToLowerInvariant()) is { } t && _termId.TryGetValue(t, out var id) ? id : -1;
 
@@ -84,6 +86,7 @@ public sealed class KeywordMatcher
             for (int i = 0; i < w.Length; i++) Put(w.Remove(i, 1));
         }
         m.Phrases = PhraseIndex.Build(freq, m.TermIdOf);
+        m.Meanings = new MeaningMatcher(m._bibles);
         return m;
     }
 

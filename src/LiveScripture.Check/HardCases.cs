@@ -204,7 +204,7 @@ static class HardCases
         C("they overcame the devil by the blood of the Lamb and by the word of their testimony", "Revelation 12:11"),
         C("behold I stand at the door and knock, if anybody hears my voice and opens, I go enter and dine with him", "Revelation 3:20"),
         C("God go clean all the tears from our eyes, death go finish, sorrow go finish, crying and pain go finish", "Revelation 21:4"),
-        C("Jesus promised that whatever we ask using his name he will do, so the Father gets the glory", "John 14:13", "John 14:14"),
+        C("Jesus promised that whatever we ask using his name he will do, so the Father gets the glory", "John 14:13", "John 14:14", "John 15:16", "John 16:23"),
         C("Jesus said I go to prepare a place for you, in my Father's house are many mansions", "John 14:2"),
         C("God's Spirit is resting on me, he has poured oil on me so I can carry good news to people that have nothing", "Luke 4:18", "Isaiah 61:1"),
         C("nobody should touch God's anointed or harm his prophets", "Psalms 105:15", "1 Chronicles 16:22"),
