@@ -88,15 +88,12 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="32"/>
                 </Grid.ColumnDefinitions>
+                <!-- The mark sits in a column of its own, so a verse going up or coming down never moves the rows. -->
+                <TextBlock x:Name="LiveTag" Grid.Column="2" Text="&#xE7F4;" FontFamily="{StaticResource F.Icons}" FontSize="14" Foreground="{DynamicResource B.LiveText}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,4,0,0"
+                           Visibility="Hidden" ToolTip="On the screen now"/>
                 <Button x:Name="Show" Grid.Column="2" Style="{StaticResource RowShow}" Margin="0,-1,0,-1" Click="RowShow_Click"/>
                 <TextBlock Text="{Binding Number}" Foreground="{DynamicResource B.Ref}" FontSize="12" Typography.NumeralAlignment="Tabular" Margin="0,3,12,0" TextAlignment="Right"/>
-                <StackPanel Grid.Column="1">
-                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="14" LineHeight="22"/>
-                    <StackPanel x:Name="LiveTag" Orientation="Horizontal" Margin="0,3,0,0" Visibility="Collapsed" TextElement.Foreground="{DynamicResource B.LiveText}">
-                        <TextBlock Text="&#xE7F4;" Style="{StaticResource Ico}" FontSize="12" Margin="0,0,6,0"/>
-                        <TextBlock Text="On the screen" FontSize="12"/>
-                    </StackPanel>
-                </StackPanel>
+                <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" FontSize="14" LineHeight="22"/>
             </Grid>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding IsLive}" Value="True"><Setter TargetName="LiveTag" Property="Visibility" Value="Visible"/><Setter TargetName="Show" Property="Visibility" Value="Hidden"/></DataTrigger>
@@ -106,6 +103,7 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <EventSetter Event="RequestBringIntoView" Handler="Verse_BringIntoView"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
@@ -204,6 +202,16 @@
                             </Button>
                             <TextBlock Style="{StaticResource Head}" Text="Transcript" ToolTip="What the pastor is saying"/>
                         </DockPanel>
+                        <!-- One tip at a time while listening, until it is dismissed -->
+                        <Border x:Name="TipBar" DockPanel.Dock="Bottom" Background="{DynamicResource B.Field}" BorderBrush="{DynamicResource B.LineStrong}" BorderThickness="1" CornerRadius="10" Margin="12,8,12,12" Padding="14,12,8,6" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="TipText" TextWrapping="Wrap" FontSize="13" LineHeight="20" Margin="0,0,6,4"/>
+                                <DockPanel LastChildFill="False">
+                                    <Button x:Name="TipNext" Style="{StaticResource Ghost}" Height="28" MinHeight="0" FontSize="12" Margin="-10,0,0,0" Focusable="False" Click="TipNext_Click" Foreground="{DynamicResource B.Text}"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Height="28" MinHeight="0" FontSize="12" Focusable="False" Content="Turn tips off" Click="TipsOff_Click"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
                         <TextBlock x:Name="TranscriptEmpty" DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{DynamicResource B.Muted}" FontSize="13" LineHeight="20" Margin="16,2,16,0"
                                    Text="Press Start listening and the pastor’s words appear here as they are spoken."/>
                         <ScrollViewer x:Name="TranscriptScroll" VerticalScrollBarVisibility="Auto">
@@ -276,13 +284,18 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </Grid>
-                        <TextBlock x:Name="FindNote" DockPanel.Dock="Top" Margin="17,8,16,0">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock" BasedOn="{StaticResource Small}">
-                                    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                        <!-- Always one line high: a note coming or going must not move the verses below. -->
+                        <Grid DockPanel.Dock="Top" Margin="17,8,16,0" Height="18">
+                            <TextBlock x:Name="FindNote" Style="{StaticResource Small}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                            <TextBlock Text="Double-click a verse to show it" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Small}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=FindNote}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
                         <Grid DockPanel.Dock="Top" Margin="16,8,16,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -379,7 +392,7 @@
                     <DockPanel Grid.Row="3">
                         <CheckBox x:Name="AutoCheck" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="8,0,0,0"
                                   Content="Auto-live" Checked="Options_Changed" Unchecked="Options_Changed"
-                                  ToolTip="On: when the pastor says “John three sixteen”, it goes on the screen by itself. Verses that were only quoted still wait for you."/>
+                                  ToolTip="On: “John three sixteen”, “verse eleven” and “next verse” go on the screen by themselves. Verses that were only quoted still wait for you."/>
                         <TextBlock x:Name="LiveHead" Style="{StaticResource Head}" Text="Live" Margin="0,0,10,0"/>
                         <TextBlock x:Name="LiveRef" Foreground="{DynamicResource B.Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="Nothing on the screen"/>
                     </DockPanel>
@@ -527,6 +540,11 @@
                             <TextBlock Style="{StaticResource Small}" Margin="0,8,0,0" Text="For this window only. What the room sees on the screen keeps its own look."/>
 
                             <Border Height="1" Background="{DynamicResource B.Line}" Margin="0,20"/>
+                            <TextBlock Style="{StaticResource Head}" Text="Help" Margin="0,0,0,8"/>
+                            <Button x:Name="TourAgain" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Content="Show me around" Click="TourAgain_Click"/>
+                            <CheckBox x:Name="TipsCheck" Style="{StaticResource Switch}" Content="Show tips while listening" Checked="Tips_Changed" Unchecked="Tips_Changed" Margin="0,16,0,0"/>
+
+                            <Border Height="1" Background="{DynamicResource B.Line}" Margin="0,20"/>
                             <TextBlock Style="{StaticResource Head}" Text="Show verses on" Margin="0,0,0,8"/>
                             <ComboBox x:Name="ScreenBox" SelectionChanged="Screen_Changed"/>
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
@@ -588,6 +606,26 @@
                         </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- The guided tour: everything dimmed except the part being explained -->
+        <Grid x:Name="TourLayer" Visibility="Collapsed" SizeChanged="Tour_SizeChanged">
+            <Border Background="Transparent"/>
+            <Path x:Name="TourShade" Fill="#A6000000"/>
+            <Border x:Name="TourRing" BorderBrush="{DynamicResource B.Go}" BorderThickness="2" CornerRadius="10" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False"/>
+            <Border x:Name="TourCard" Width="340" Background="{DynamicResource B.Card}" BorderBrush="{DynamicResource B.LineStrong}" BorderThickness="1" CornerRadius="14" Padding="20,18,20,16" HorizontalAlignment="Left" VerticalAlignment="Top">
+                <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="6" Opacity="0.5" Color="Black"/></Border.Effect>
+                <StackPanel>
+                    <TextBlock x:Name="TourTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="TourText" Foreground="{DynamicResource B.Soft}" TextWrapping="Wrap" LineHeight="21" Margin="0,8,0,16"/>
+                    <DockPanel LastChildFill="False">
+                        <TextBlock x:Name="TourCount" Style="{StaticResource Small}" VerticalAlignment="Center"/>
+                        <Button x:Name="TourNext" DockPanel.Dock="Right" Style="{StaticResource Primary}" Focusable="False" Click="TourNext_Click"/>
+                        <Button x:Name="TourBack" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Focusable="False" Content="Back" Margin="0,0,4,0" Click="TourBack_Click"/>
+                        <Button x:Name="TourSkip" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Focusable="False" Click="TourSkip_Click"/>
+                    </DockPanel>
+                </StackPanel>
             </Border>
         </Grid>
     </Grid>

@@ -275,6 +275,7 @@ public partial class MainWindow
         ListenMark.CornerRadius = new CornerRadius(_listening ? 1.5 : 4);
         ListenButton.Style = (Style)FindResource(_listening ? "Quiet" : "Primary");   // bright only while it is the next thing to do
         KeepAwake();
+        ShowTip();
     }
 
     /// <summary>Windows must not go to sleep or switch the screens off while the app listens or shows a verse.</summary>

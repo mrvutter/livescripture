@@ -39,6 +39,7 @@ if (args.Length >= 1 && args[0] == "guard")
     Console.WriteLine($"guard: {lines} quoted lines checked, {flagged} flagged");
     return flagged == 0 ? 0 : 1;
 }
+if (args.Length >= 1 && args[0] == "sweep") return Reading.Sweep(lib);
 sw.Restart();
 var quotes = QuoteMatcher.Build(lib.Versions);
 Console.WriteLine($"Quote index: {quotes.Entries:N0} entries in {sw.ElapsedMilliseconds} ms, memory {GC.GetTotalMemory(true) / 1048576} MB");
@@ -98,6 +99,9 @@ foreach (var (say, want) in said)
     var again = f.OnFinal("Romans 8:28 again");
     Expect("a verse named again is reported again", again.Select(d => d.Ref.Display), "Romans 8:28");
 }
+
+// --- Reading a passage one verse at a time.
+foreach (var (label, got, want) in Reading.Follow(lib)) Expect("reading: " + label, new[] { got }, want);
 
 // --- Quotes without a reference, in several versions' wording.
 (string Say, string Want)[] quoted =

@@ -35,12 +35,13 @@ public sealed class ScriptureFinder
     string _textTail = "";
     int _tailCount;
     readonly HashSet<string> _named = new();   // verses named so far in the sentence being spoken (its drafts and its final)
+    int _steps;                                // "next verse" / "previous verse" already acted on in that sentence
 
     public ScriptureFinder(BibleLibrary lib, QuoteMatcher? quotes, KeywordMatcher? keys = null)
     {
         _keys = keys;
         _phrases = keys != null ? new PhraseMatcher(keys, quotes) : null;
-        _refs = new ReferenceDetector(lib.Reference) { Spoken = true };
+        _refs = new ReferenceDetector(lib.Reference) { Spoken = true, Steps = true };
         _quotes = quotes;
         _lib = lib;
     }
@@ -53,8 +54,8 @@ public sealed class ScriptureFinder
     {
         // Keep the end of the previous sentence, so "...turn to Romans" + "eight twenty eight" still joins up.
         var joined = (_textTail + " " + text).Trim();
-        var results = Filter(_refs.Detect(joined, oldTokens: _tailCount));
-        _named.Clear();   // the next sentence starts fresh: naming the same verse again counts again
+        var results = Named(_refs.Detect(joined, commit: false, oldTokens: _tailCount));
+        _named.Clear(); _steps = 0;   // the next sentence starts fresh: naming the same verse again counts again
         var tailToks = SpokenText.Tokenize(joined);
         _tailCount = Math.Min(10, tailToks.Count);
         _textTail = string.Join(' ', tailToks.Skip(tailToks.Count - _tailCount));
@@ -152,16 +153,62 @@ public sealed class ScriptureFinder
         return results;
     }
 
+    /// <summary>The sentence ended without any finished text (a cough, a chair): the next one starts fresh.</summary>
+    public void SentenceOver() { _named.Clear(); _steps = 0; }
+
     /// <summary>Early look at the sentence still being spoken: spoken references only, so the card can appear sooner.</summary>
     public List<Detection> OnDraft(string draft)
     {
         // Only full chapter-and-verse references: a half-heard "Romans eight" would otherwise make a second card.
         // ...and never one that runs to the last word heard: "Romans eight twenty" may be about to become 8:28.
-        var hits = _refs.Detect((_textTail + " " + draft).Trim(), commit: false, oldTokens: _tailCount)
-            .Where(d => d.Kind != DetectionKind.Quoted && !d.Ref.WholeChapter && !d.AtEnd).ToList();
-        var keep = Filter(hits);
-        foreach (var d in keep) _refs.SetContext(d.Ref);
+        return Named(_refs.Detect((_textTail + " " + draft).Trim(), commit: false, oldTokens: _tailCount)
+            .Where(d => d.Step != 0 || !d.Ref.WholeChapter && !d.AtEnd).ToList());
+    }
+
+    /// <summary>
+    /// What is new in this reading of the sentence. The same sentence is read again and again while it is spoken, so
+    /// everything already acted on is left out, and anything said BEFORE that but only made out now must not go up:
+    /// the reader has moved on. Keeps the place, so "verse eleven" and "next verse" count from where the reading is.
+    /// </summary>
+    List<Detection> Named(List<Detection> found)
+    {
+        int steps = 0, lastDone = -1;
+        for (int i = 0; i < found.Count; i++)
+            if (found[i].Step != 0 ? ++steps <= _steps : _named.Contains(found[i].Ref.Display)) lastDone = i;
+        var keep = new List<Detection>();
+        steps = 0;
+        for (int i = 0; i < found.Count; i++)
+        {
+            var d = found[i];
+            bool past = i < lastDone;
+            if (d.Step != 0)
+            {
+                if (++steps <= _steps) continue;
+                _steps = steps;
+                if (past || _refs.Context is not { } here || Neighbour(here, d.Step) is not { } to) continue;
+                _refs.SetContext(to);
+                keep.Add(d with { Ref = to });
+                continue;
+            }
+            // "verse five" from before a change of chapter would be read as a verse of the new chapter.
+            if (past && d.Kind == DetectionKind.SameChapter) continue;
+            var kept = Filter(new List<Detection> { d });
+            if (past) { keep.AddRange(kept.Select(k => k with { Past = true })); continue; }
+            // A passage is read from its first verse on: that is where the reading is now.
+            if (d.Ref.WholeChapter || kept.Count > 0) _refs.SetContext(d.Ref with { VerseTo = d.Ref.VerseFrom });
+            keep.AddRange(kept);
+        }
         return keep;
+    }
+
+    /// <summary>The verse after or before this one, going into the next or previous chapter of the same book. Null at the book's ends.</summary>
+    public ScriptureRef? Neighbour(ScriptureRef r, int dir)
+    {
+        if (_lib.Reference is not { } b) return null;
+        int ch = r.Chapter, v = dir > 0 ? r.VerseTo + 1 : r.VerseFrom - 1;
+        if (v > b.VerseCountIn(r.Book, ch)) { if (ch >= b.ChapterCount(r.Book)) return null; ch++; v = 1; }
+        if (v < 1) { if (ch <= 1) return null; ch--; v = b.VerseCountIn(r.Book, ch); }
+        return new ScriptureRef(r.Book, ch, v, v);
     }
 
     List<Detection> Filter(List<Detection> ds)

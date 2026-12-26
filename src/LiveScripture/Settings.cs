@@ -25,6 +25,11 @@ public sealed class Settings
     /// <summary>Ask about once a day whether a newer version is out.</summary>
     public bool LookForUpdates { get; set; } = true;
     public DateTime? LastUpdateCheck { get; set; }
+    /// <summary>The first-time tour was taken or turned down: it is not offered again.</summary>
+    public bool TourSeen { get; set; }
+    public bool ShowTips { get; set; } = true;
+    /// <summary>How many of the tips have been read.</summary>
+    public int TipsRead { get; set; }
     public bool SaveTranscript { get; set; } = true;
     public SlideStyle Style { get; set; } = new();
     /// <summary>1 = the projected font has been moved from the old standard (Segoe UI) to Tahoma. Done once, so a font

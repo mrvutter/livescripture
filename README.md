@@ -56,6 +56,11 @@ Apps installed from the **Microsoft Store** never get that warning, because Micr
      A book, chapter or verse that does not exist cannot be typed; the note under the boxes says why.
    - **Preview and Live**, then **SHOW**, **HIDE** and the arrows for the previous and next verse.
 4. **Auto-live** puts a named verse straight on the screen. Switch it off to approve every verse yourself.
+5. **Reading a passage.** "Matthew 2 verse 1 to 16" opens at verse 1. The next verse goes up when someone says **"next verse"** or
+   its number (**"verse two"**, or straight to **"verse eleven"**), or when you press Down. While a verse is only being read, the
+   screen stays where it is.
+6. **The first time** you open the app it offers to show you around (seven short stops). See it again with **Show me around** in
+   Settings, under Help. Short tips appear under the transcript while listening, until you have read them or turned them off.
 
 **Keys:** Down / Page Down = next verse, Up / Page Up = previous verse, Enter = show, Esc = hide, Ctrl+F = find.
 In a list of Find results, Up and Down move through the results (the preview only, never the screen).
@@ -70,6 +75,7 @@ In a list of Find results, Up and Down move through the results (the preview onl
 | "first Corinthians thirteen four through seven" | 1 Corinthians 13:4-7 |
 | "the book of Romans" … "chapter eight verse twenty-eight" | Romans 8:28 |
 | *(after Romans 8:28)* "drop down to verse thirty-one" | Romans 8:31 |
+| *(with Romans 8:31 on the screen)* "next verse", "previous verse" | Romans 8:32, Romans 8:30 |
 | reads a verse aloud without naming it | the verse, in the version whose wording is closest |
 | "I had a job interview and Mark was there" | nothing: everyday words are not mistaken for books |
 

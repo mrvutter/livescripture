@@ -61,6 +61,40 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>A recording played at its real speed through the real listening and finding, noting each verse that would go
+    /// up and when. It has to run at real speed: the early looks at a sentence go by the clock.</summary>
+    public static void ReadTest(string dir, string folder, string? only)
+    {
+        Directory.CreateDirectory(dir);
+        var model = SpeechModel.FindOnThisPc().First(m => only == null || Path.GetFileName(m.Path).Contains(only, StringComparison.OrdinalIgnoreCase));
+        var lib = BibleLibrary.LoadDefault();
+        using var engine = SpeechEngine.Load(model.Path);
+        var log = new List<string> { $"# {Path.GetFileName(model.Path)} on {engine.Backend}" };
+        foreach (var wav in Directory.GetFiles(folder, "*.wav").OrderBy(f => f))
+        {
+            var finder = new ScriptureFinder(lib, null);
+            var t = Stopwatch.StartNew(); var shown = new List<string>();
+            void Note(List<Detection> ds) { foreach (var d in ds.Where(d => d.GoesLive)) shown.Add($"{t.Elapsed.TotalSeconds:F1}s {d.Ref.Display}"); }
+            log.Add("== " + Path.GetFileNameWithoutExtension(wav));
+            using (var live = new LiveTranscriber(engine))
+            {
+                live.Draft += x => { lock (finder) { if (x.Length == 0) finder.SentenceOver(); else Note(finder.OnDraft(x)); } };
+                live.Final += x => { lock (finder) { log.Add($"   {t.Elapsed.TotalSeconds:F1}s heard: {x}"); Note(finder.OnFinal(x)); } };
+                var sound = ReadWav16kMono(wav);
+                for (int i = 0; i < sound.Length; i += 1600)
+                {
+                    live.Hear(sound[i..Math.Min(sound.Length, i + 1600)], last: i + 1600 >= sound.Length);
+                    var due = TimeSpan.FromSeconds((i + 1600) / 16000.0) - t.Elapsed;
+                    if (due > TimeSpan.Zero) Thread.Sleep(due);
+                }
+                while (live.FinalsWaiting > 0) Thread.Sleep(50);
+                Thread.Sleep(1500);
+            }
+            log.Add("   up: " + string.Join(" | ", shown));
+            File.WriteAllLines(Path.Combine(dir, "read.txt"), log);
+        }
+    }
+
     static float[] ReadWav16kMono(string p)
     {
         var b = File.ReadAllBytes(p);

@@ -28,6 +28,7 @@ public sealed class FoundItem
     public string Title => Detection.Ref.Display;
     public string Tag => Detection.Kind switch
     {
+        _ when Detection.Step != 0 => Detection.Step > 0 ? "“Next verse” was said" : "“Previous verse” was said",
         DetectionKind.SaidReference => "Pastor said the reference",
         DetectionKind.SameChapter => "Same chapter, verse mentioned",
         DetectionKind.Quoted => Detection.HeardVersion is { } hv ? $"Pastor read this — closest wording: {hv}" : "Pastor read or quoted this",
@@ -48,6 +49,10 @@ public sealed class FoundItem
         _ => Ui.B("Text"),
     };
     public string Preview { get; set; } = "";
+    /// <summary>A passage that was named is read one verse at a time, so it opens at its first verse. One that was read out
+    /// or typed stays whole.</summary>
+    public ScriptureRef Opens => Detection.Kind is DetectionKind.SaidReference or DetectionKind.SameChapter ? Detection.Ref with { VerseTo = Detection.Ref.VerseFrom } : Detection.Ref;
+    public string Why => Opens == Detection.Ref ? Tag : $"{Detection.Ref.Display}, one verse at a time";
 }
 
 /// <summary>One verse that went on the screen during this service.</summary>
@@ -149,9 +154,10 @@ public partial class MainWindow : Window
         _ready = true;
 
         PreviewKeyDown += OnKey;
+        WatchHand();
         SizeChanged += (_, _) => FitToWidth();
         Closing += (_, _) => { _getModel?.Cancel(); if (!_testMode) { _s.Save(); SaveNotesNow(); } _live?.Dispose(); _output.Close(); _closed = true; if (_engineTask is { IsCompletedSuccessfully: true } et) et.Result.Dispose(); };
-        Loaded += async (_, _) => await LoadBiblesAsync();
+        Loaded += async (_, _) => { await LoadBiblesAsync(); OfferTour(); };
     }
 
     // ---------------- Bibles ----------------
@@ -328,7 +334,8 @@ public partial class MainWindow : Window
     {
         _draft = text;
         RenderTranscript();
-        if (_finder == null || text.Length == 0) return;
+        if (_finder == null) return;
+        if (text.Length == 0) { _finder.SentenceOver(); return; }
         foreach (var d in _finder.OnDraft(text)) AddFound(d, "(still being spoken) " + text);
     }
 
@@ -356,6 +363,12 @@ public partial class MainWindow : Window
 
     void AddFound(Detection d, string heard = "")
     {
+        _byVoice = true;
+        try { AddCard(d, heard); } finally { _byVoice = false; }
+    }
+
+    void AddCard(Detection d, string heard)
+    {
         var item = new FoundItem { Detection = d, Time = DateTime.Now.ToString("h:mm") };
         if (CurrentBible is { } b) item.Preview = Preview(d.Ref, b);
         // Named again: the card moves to the top instead of appearing twice.
@@ -364,20 +377,24 @@ public partial class MainWindow : Window
         if (_found.Count > 300) _found.RemoveAt(_found.Count - 1);
         FoundEmpty.Visibility = Visibility.Collapsed;
         Record($"            >> {d.Ref.Display} ({item.Tag.ToLowerInvariant()})" + (heard.Length > 0 ? $"   from: \"{heard}\"" : ""));
+        // "Next verse" moves what is on the screen: taken down by the operator, it stays down. If the operator has just
+        // moved the same way by hand, they heard it too: moving again would skip a verse.
+        if (d.Step != 0 && (!_onScreen && _s.AutoLive || d.Step == _steppedDir && DateTime.UtcNow - _steppedAt < TimeSpan.FromSeconds(4)))
+        {
+            SetPlace();
+            return;
+        }
         if (_s.AutoLive && d.GoesLive) { GoLive(item); return; }
-        // Follow the sermon: preview the newest find unless the operator is in the middle of showing something.
-        if (!_onScreen) FoundList.SelectedItem = item;
+        // Follow the sermon: preview the newest find unless the operator is in the middle of something.
+        if (!_onScreen && !HandBusy) FoundList.SelectedItem = item;
     }
 
     /// <summary>The pastor named a verse: put it on the screen without waiting for a click.</summary>
     void GoLive(FoundItem item)
     {
-        FoundList.SelectedItem = item;   // previews it too, so the arrows carry on from here
+        FoundList.SelectedItem = item;   // previews it too, so the arrows carry on from here (a passage: its first verse)
         // With one screen the verse would cover this window, so it goes live in here only (unless SHOW already put it up).
         _hereOnly = ScreenIsOperators() && !(_onScreen && !_hereOnly);
-        // "Verses one to twenty": start at the first one, big enough to read; the down arrow carries on.
-        if (_sel is { } r && r.VerseTo > r.VerseFrom && PreviewSlide.TooLong)
-            Select(r with { VerseTo = r.VerseFrom }, $"{item.Tag} — {r.Display} is too long for one screen, so it starts at verse {r.VerseFrom}");
         ShowSelected();
     }
 
@@ -402,10 +419,15 @@ public partial class MainWindow : Window
         Deselect(HistoryList); Deselect(ResultsList);
         // A read-aloud verse opens in the version whose wording the pastor used (if one stood out).
         _selVersion = f.Detection.HeardVersion is { } hv && _lib?[hv] != null ? hv : null;
-        Select(f.Detection.Ref, f.Tag);
+        Select(f.Opens, f.Why);
     }
 
-    void Found_DoubleClick(object sender, MouseButtonEventArgs e) { if (OnItem(sender, e) && FoundList.SelectedItem is FoundItem) ShowByHand(); }
+    void Found_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (!OnItem(sender, e)) return;
+        if (_firstClick is FoundItem f && _found.Contains(f)) FoundList.SelectedItem = f;   // a new card may have pushed the rows down in between
+        if (FoundList.SelectedItem is FoundItem) ShowByHand();
+    }
 
     void History_Selected(object sender, SelectionChangedEventArgs e)
     {
@@ -415,7 +437,12 @@ public partial class MainWindow : Window
         Select(h.Ref, $"Shown earlier, at {h.Time}");
     }
 
-    void History_DoubleClick(object sender, MouseButtonEventArgs e) { if (OnItem(sender, e) && HistoryList.SelectedItem is HistoryItem) ShowByHand(); }
+    void History_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (!OnItem(sender, e)) return;
+        if (_firstClick is HistoryItem h && _history.Contains(h)) HistoryList.SelectedItem = h;
+        if (HistoryList.SelectedItem is HistoryItem) ShowByHand();
+    }
 
     /// <summary>The button that appears on a row under the mouse: preview it and put it up in one click.</summary>
     void RowShow_Click(object sender, RoutedEventArgs e)
@@ -424,7 +451,7 @@ public partial class MainWindow : Window
         {
             case FoundItem f: FoundList.SelectedItem = f; break;
             case HistoryItem h: HistoryList.SelectedItem = h; break;
-            case VerseRow v: VerseList.SelectedItem = v; break;
+            case VerseRow v: ByHand(() => VerseList.SelectedItem = v); break;
             case ResultItem r: ResultsList.SelectedItem = r; ShowByHand(); FocusResult(); return;
             default: return;
         }
@@ -484,16 +511,7 @@ public partial class MainWindow : Window
                 VerseList.UnselectAll();
                 foreach (var r in want) VerseList.SelectedItems.Add(r);
             }
-            if (want.Count > 0)
-            {
-                // Keep the verse before and the next couple in sight too, so the operator can see what is coming.
-                int i = _rows.IndexOf(want[0]);
-                VerseList.ScrollIntoView(_rows[Math.Min(_rows.Count - 1, i + 2)]);
-                VerseList.UpdateLayout();
-                VerseList.ScrollIntoView(_rows[Math.Max(0, i - 1)]);
-                VerseList.UpdateLayout();
-                VerseList.ScrollIntoView(_rows[i]);
-            }
+            if (want.Count > 0) KeepInSight(_rows.IndexOf(want[0]));
         }
         finally { _syncing = was; }
         ShowGoToTexts();
@@ -504,10 +522,16 @@ public partial class MainWindow : Window
         if (_syncing || VerseList.SelectedItems.Count == 0) return;
         var rows = VerseList.SelectedItems.Cast<VerseRow>().ToList();
         DeselectCards();
-        Select(new ScriptureRef(_browsing.Book, _browsing.Chapter, rows.Min(r => r.From), rows.Max(r => r.To)), "");
+        ByHand(() => Select(new ScriptureRef(_browsing.Book, _browsing.Chapter, rows.Min(r => r.From), rows.Max(r => r.To)), ""));
     }
 
-    void Verse_DoubleClick(object sender, MouseButtonEventArgs e) { if (OnItem(sender, e)) ShowByHand(); }
+    void Verse_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (!OnItem(sender, e)) return;
+        // The verse meant is the one under the FIRST click, whatever has happened to the list since.
+        if (_firstClick is ScriptureRef r && _sel != r) { DeselectCards(); _selVersion = _firstClickVersion; ByHand(() => Select(r, "")); }
+        ShowByHand();
+    }
 
     void Book_Changed(object sender, SelectionChangedEventArgs e) { if (!_syncing && _typing != BookBox && BookBox.SelectedIndex >= 0) Browse(BookBox.SelectedIndex + 1, 1); }
     void Chapter_Changed(object sender, SelectionChangedEventArgs e) { if (!_syncing && _typing != ChapterBox && ChapterBox.SelectedIndex >= 0) Browse(_browsing.Book, ChapterBox.SelectedIndex + 1); }
@@ -588,8 +612,7 @@ public partial class MainWindow : Window
         if (_sel == null || b == null || Passage(_sel, b).Verses.Count == 0) return;
         _onAir = _sel;
         _onAirVersion = b.Abbrev;
-        // "Now verse seventeen" means the chapter on the screen, not whatever the operator is looking through.
-        _finder?.SetContext(_onAir);
+        SetPlace();
         RenderOnAir();
         if (!_onScreen) return;
         var last = _history.FirstOrDefault();
@@ -599,6 +622,18 @@ public partial class MainWindow : Window
             HistoryEmpty.Visibility = Visibility.Collapsed;
             Record($"            ** SHOWN {(_hereOnly ? "IN THE APP ONLY (no second screen)" : "ON SCREEN")}: {_onAir.Display} ({_onAirVersion})");
         }
+    }
+
+    /// <summary>"Now verse seventeen" and "next verse" count from what is on the screen, not from whatever the operator is looking through.</summary>
+    void SetPlace() { if (_onAir != null) _finder?.SetContext(_onAir with { VerseTo = LastVerse(_onAir, _lib?[_onAirVersion]) }); }
+
+    /// <summary>Some versions join verses ("1-2"): the last verse the text really covers, so the next one is not the same text again.</summary>
+    static int LastVerse(ScriptureRef r, BibleVersion? b)
+    {
+        int v = r.VerseTo;
+        if (b?.GetVerseOrJoined(r.Book, r.Chapter, v) is not { } here) return v;
+        while (b.GetVerseOrJoined(r.Book, r.Chapter, v + 1) is { } next && next.StoredAs == here.StoredAs) v++;
+        return v;
     }
 
     /// <summary>Draws what is on air (never the passage merely being previewed). Used again when the look,
@@ -703,14 +738,14 @@ public partial class MainWindow : Window
         if (_sel == null || b == null) return;
         if (StepResults(dir)) return;   // moving through search results: the preview only, never the screen
         bool wasOnAir = _onScreen && _onAir == _sel;
-        int book = _sel.Book, ch = _sel.Chapter, v = dir > 0 ? _sel.VerseTo + 1 : _sel.VerseFrom - 1;
+        int book = _sel.Book, ch = _sel.Chapter, v = dir > 0 ? LastVerse(_sel, SelBible) + 1 : _sel.VerseFrom - 1;
         if (v > b.VerseCountIn(book, ch)) { if (ch < b.ChapterCount(book)) { ch++; v = 1; } else return; }
         if (v < 1) { if (ch > 1) { ch--; v = b.VerseCountIn(book, ch); } else return; }
         _sel = new ScriptureRef(book, ch, v, v);
         _selWhy = "";
         DeselectCards();
         RenderSelected();
-        if (wasOnAir) ShowSelected();
+        if (wasOnAir) { _steppedDir = dir; _steppedAt = DateTime.UtcNow; ShowSelected(); }
     }
 
     void Version_Click(object sender, RoutedEventArgs e) => SetVersion((string)((ToggleButton)sender).Tag);
@@ -750,6 +785,7 @@ public partial class MainWindow : Window
     /// <summary>The usual presenter keys: Down/Page Down = next verse, Up/Page Up = previous, Enter = show/hide, Esc = hide.</summary>
     void OnKey(object sender, KeyEventArgs e)
     {
+        if (TourOpen) { TourKey(e); return; }
         if (NotesOpen) { if (e.Key == Key.Escape) { CloseNotes(); e.Handled = true; } return; }   // and to the notes
         if (SettingsOpen)   // keys belong to the settings while they are open
         {
@@ -961,6 +997,8 @@ public partial class MainWindow : Window
         Width = w0; Height = h0;
         await Task.Delay(300);
         OperatorChecks(dir);
+        await ReadingChecksAsync(dir);
+        await TourChecksAsync(dir);
         await GoToChecksAsync(dir);
         await FindChecksAsync(dir);
         await ThemeChecksAsync(dir);

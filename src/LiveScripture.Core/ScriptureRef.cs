@@ -22,12 +22,18 @@ public sealed record Detection(ScriptureRef Ref, DetectionKind Kind, double Conf
     /// <summary>The reference runs to the last word heard, so more numbers may still be coming ("Romans eight twenty…").</summary>
     public bool AtEnd { get; init; }
 
+    /// <summary>"Next verse" (+1) or "previous verse" (-1) was said, not a number.</summary>
+    public int Step { get; init; }
+
+    /// <summary>Said before something that is already on the screen, and only made out now: listed, never put up.</summary>
+    public bool Past { get; init; }
+
     /// <summary>For a quote: the version whose wording is closest to what was heard (null if several tie).</summary>
     public string? HeardVersion { get; init; }
 
     /// <summary>The pastor named this verse ("John three sixteen", "now verse seventeen"), so it may go straight to the
     /// screen. A chapter on its own ("turn to Psalm 23") waits for the verse; quotes are the app's judgement and wait for a person.</summary>
-    public bool GoesLive => Kind is DetectionKind.SaidReference or DetectionKind.SameChapter && !Ref.WholeChapter;
+    public bool GoesLive => !Past && Kind is DetectionKind.SaidReference or DetectionKind.SameChapter && !Ref.WholeChapter;
 
     public string KindLabel => Kind switch
     {

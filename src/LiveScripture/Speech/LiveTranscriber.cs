@@ -126,12 +126,12 @@ public sealed class LiveTranscriber : IDisposable
     }
 
     /// <summary>For tests: hears a recording (16 kHz) as if it came from the microphone, then ends the last phrase.</summary>
-    internal void Hear(float[] pcm)
+    internal void Hear(float[] pcm, bool last = true)
     {
         lock (_capture)
         {
             for (int i = 0; i + FrameLen <= pcm.Length; i += FrameLen) OnFrame(pcm.AsSpan(i, FrameLen).ToArray());
-            if (_inSpeech) EndPhrase(_phrase.Count);
+            if (last && _inSpeech) EndPhrase(_phrase.Count);
         }
     }
 

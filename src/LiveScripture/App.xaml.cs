@@ -57,6 +57,12 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        if (e.Args.Length >= 4 && e.Args[0] == "--snapshot" && e.Args[2] == "--read")
+        {
+            try { LiveScripture.MainWindow.ReadTest(e.Args[1], e.Args[3], e.Args.Length > 4 ? e.Args[4] : null); } catch (Exception ex) { Log(ex); }
+            Shutdown();
+            return;
+        }
         if (e.Args.Length >= 3 && e.Args[0] == "--snapshot" && e.Args[2] == "--splash")
         {
             var t = new MainWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000, ShowInTaskbar = false, ShowActivated = false };
