@@ -22,8 +22,11 @@ public sealed record Detection(ScriptureRef Ref, DetectionKind Kind, double Conf
     /// <summary>The reference runs to the last word heard, so more numbers may still be coming ("Romans eight twenty…").</summary>
     public bool AtEnd { get; init; }
 
-    /// <summary>"Next verse" (+1) or "previous verse" (-1) was said, not a number.</summary>
+    /// <summary>How many verses to move: "next verse" (+1), "previous verse" (-1), "go back two verses" (-2). 0 when a verse was named.</summary>
     public int Step { get; init; }
+
+    /// <summary>"Back to verse two": asked for again, even if it was already named in the same breath.</summary>
+    public bool Return { get; init; }
 
     /// <summary>Said before something that is already on the screen, and only made out now: listed, never put up.</summary>
     public bool Past { get; init; }

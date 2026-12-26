@@ -28,7 +28,7 @@ public sealed class FoundItem
     public string Title => Detection.Ref.Display;
     public string Tag => Detection.Kind switch
     {
-        _ when Detection.Step != 0 => Detection.Step > 0 ? "“Next verse” was said" : "“Previous verse” was said",
+        _ when Detection.Step != 0 => Detection.Step > 0 ? "“Next verse” was said" : "Asked to go back",
         DetectionKind.SaidReference => "Pastor said the reference",
         DetectionKind.SameChapter => "Same chapter, verse mentioned",
         DetectionKind.Quoted => Detection.HeardVersion is { } hv ? $"Pastor read this — closest wording: {hv}" : "Pastor read or quoted this",

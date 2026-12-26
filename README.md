@@ -76,6 +76,7 @@ In a list of Find results, Up and Down move through the results (the preview onl
 | "the book of Romans" … "chapter eight verse twenty-eight" | Romans 8:28 |
 | *(after Romans 8:28)* "drop down to verse thirty-one" | Romans 8:31 |
 | *(with Romans 8:31 on the screen)* "next verse", "previous verse" | Romans 8:32, Romans 8:30 |
+| *(with Romans 8:31 on the screen)* "go back" (said on its own), "go back two verses", "go back to verse 28" | Romans 8:30, Romans 8:29, Romans 8:28 |
 | reads a verse aloud without naming it | the verse, in the version whose wording is closest |
 | "I had a job interview and Mark was there" | nothing: everyday words are not mistaken for books |
 

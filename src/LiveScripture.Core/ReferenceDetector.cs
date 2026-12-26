@@ -17,7 +17,7 @@ public sealed class ReferenceDetector
     /// "is" for Isaiah) is an everyday word, so like "Mark" it needs a chapter and a verse.</summary>
     public bool Spoken { get; init; }
 
-    /// <summary>Also report "next verse" and "previous verse" (Detection.Step). Whoever asks works out which verse that is.</summary>
+    /// <summary>Also report "next verse", "previous verse", "go back two verses" (Detection.Step). Whoever asks works out which verse that is.</summary>
     public bool Steps { get; init; }
 
     public void SetContext(ScriptureRef r) { Context = r; _contextAt = DateTime.UtcNow; }
@@ -36,16 +36,19 @@ public sealed class ReferenceDetector
         // Read left to right, so "John 3:16 … verse 17 … Romans 8:1" keeps verse 17 in John.
         var ctx = Context != null && DateTime.UtcNow - _contextAt < TimeSpan.FromMinutes(15) ? Context : null;
 
-        int stepEnd = -9, stepDir = 0;
+        int stepEnd = -9, stepDir = 0, wentBack = -9;
         for (int i = 0; i < toks.Count; i++)
         {
-            if (Steps && ctx != null && StepAt(toks, i) is var dir && dir != 0)
+            if (Steps && ctx != null && StepAt(toks, i) is var (dir, used) && dir != 0)
             {
                 // "Next verse. Next verse, please" in one breath is one request said twice; after a pause it is a new one.
-                bool fresh = i + 2 > oldTokens, again = dir == stepDir && i - stepEnd <= 2;
-                if (fresh) { stepEnd = i + 2; stepDir = dir; }
-                if (fresh && !again) found.Add(new Detection(ctx, DetectionKind.SameChapter, 0.8, toks[i] + " " + toks[i + 1]) { Step = dir });
-                i++;
+                bool fresh = i + used > oldTokens, again = dir == stepDir && i - stepEnd <= 2;
+                // "Go back" ... "to the previous verse": a pause in the middle of one request, already acted on.
+                if (wentBack >= 0 && i - wentBack <= 2 && toks[wentBack] == "to") again = true;
+                if (fresh) { stepEnd = i + used; stepDir = dir; }
+                if (toks[i] == GoBack) wentBack = i + 1;
+                if (fresh && !again) found.Add(new Detection(ctx, DetectionKind.SameChapter, 0.8, string.Join(' ', toks.Skip(i).Take(used))) { Step = dir });
+                i += used - 1;
                 continue;
             }
             int j = i;
@@ -54,6 +57,8 @@ public sealed class ReferenceDetector
             double conf = 0;
 
             var (book, len) = MatchBook(toks, i);
+            // "Is" is the typed short form of Isaiah. Spoken it is only "is": "his number is 666", "this is chapter two verse five".
+            if (Spoken && len == 1 && toks[i] == "is") book = null;
             if (book != null)
             {
                 j = i + len;
@@ -61,6 +66,7 @@ public sealed class ReferenceDetector
                 if (r == null) continue;
                 bool everyday = book.CommonWord || Spoken && !SaidInFull(toks, i, len, book);
                 if (everyday && r.WholeChapter && !saidChapter) continue;   // "Mark 4" is too likely to be a name
+                if (Spoken && len == 1 && toks[i] == "song" && !toks.Skip(i).Take(j - i).Any(t => ChapterWords.Contains(t) || VerseWords.Contains(t) || t == ":")) continue;   // "our song 2 5"
                 conf = r.WholeChapter ? 0.75 : 0.95;
                 if (book.CommonWord) conf -= 0.1;
             }
@@ -77,7 +83,7 @@ public sealed class ReferenceDetector
             bool isNew = j > oldTokens;
             if (isNew)
             {
-                found.Add(new Detection(r, kind, conf, string.Join(' ', toks.Skip(i).Take(j - i))) { AtEnd = OnlyLinkWordsAfter(toks, j) });
+                found.Add(new Detection(r, kind, conf, string.Join(' ', toks.Skip(i).Take(j - i))) { AtEnd = OnlyLinkWordsAfter(toks, j), Return = i > 0 && (toks[i - 1] == "back" || i > 1 && toks[i - 1] == "to" && toks[i - 2] == "back") });
                 ctx = r; stepDir = 0;
                 if (commit) SetContext(r);
             }
@@ -86,10 +92,48 @@ public sealed class ReferenceDetector
         return found;
     }
 
+    /// <summary>Stands for "Go back." said as a sentence of its own (ScriptureFinder puts it in).</summary>
+    public const string GoBack = "goback";
+
+    /// <summary>How many verses to move and how many words said it: "next verse" +1, "previous verse" -1, "go back two verses" -2,
+    /// "one verse back", "the verse before that". 0 for anything else.</summary>
+    static (int By, int Used) StepAt(List<string> toks, int i)
+    {
+        string At(int k) => k >= 0 && k < toks.Count ? toks[k] : "";
+        bool Verse(int k) => At(k) is "verse" or "verses";
+        (int N, int Used) Count(int k)
+        {
+            if (At(k) == "a" && At(k + 1) == "verse") return (1, 1);
+            var (n, u) = SpokenText.ReadNumber(toks, k);
+            return n is >= 1 and <= 20 ? (n, u) : (0, 0);
+        }
+
+        if (At(i) == GoBack) return (-1, 1);
+        if (NextOrPrevious(toks, i) is var one && one != 0) return (one, 2);
+        if (At(i) is "back" or "forward")
+        {
+            int dir = At(i) == "back" ? -1 : 1, k = i + 1;
+            if (Count(k) is { Used: > 0 } c && Verse(k + c.Used)) return (dir * c.N, 1 + c.Used + 1);   // "back two verses"
+            if (dir < 0 && At(k) == "to")
+            {
+                k += At(k + 1) == "the" ? 2 : 1;
+                if (NextOrPrevious(toks, k) == -1 || At(k) == "previous" && At(k + 1) == "one") return (-1, k + 2 - i);
+            }
+            return (0, 0);
+        }
+        // "two verses back", but not "two verses back to back"
+        if (Count(i) is { Used: > 0 } m && Verse(i + m.Used) && At(i + m.Used + 1) is "back" or "forward" && At(i + m.Used + 2) != "to")
+            return (At(i + m.Used + 1) == "back" ? -m.N : m.N, m.Used + 2);
+        if (At(i) == "verse" && At(i - 1) == "the" && At(i + 1) == "before" && (At(i + 2) is "that" or "it" || At(i + 2) == "this" && At(i + 3) == "one"))
+            return (-1, 3);
+        return (0, 0);
+    }
+
     /// <summary>+1 for "next verse", -1 for "previous verse", 0 for anything else. With a number after it ("next verse,
     /// verse three" is two things, "next verse three" is one) the number says it better, except "one": "Next verse. One thing..."</summary>
-    static int StepAt(List<string> toks, int i)
+    static int NextOrPrevious(List<string> toks, int i)
     {
+        if (i >= toks.Count) return 0;
         int dir = toks[i] is "next" or "following" ? 1 : toks[i] == "previous" ? -1 : 0;
         if (dir == 0 || i + 1 >= toks.Count || toks[i + 1] != "verse") return 0;
         var (n, used) = SpokenText.ReadNumber(toks, i + 2);

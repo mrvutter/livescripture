@@ -28,6 +28,43 @@ static class Reading
         return jumps.Count == 0 ? 0 : 1;
     }
 
+    /// <summary>"pieces": every version read out in pieces broken anywhere, as pauses do, each piece a finished sentence of its own.
+    /// Nothing may move or go up. Prints places only, never the text.</summary>
+    public static int Pieces(BibleLibrary lib)
+    {
+        int total = 0, bad = 0;
+        foreach (var bible in lib.Versions)
+        {
+            int pieces = 0; var jumps = new List<string>();
+            for (int b = 1; b <= 66; b++)
+                for (int c = 1; c <= bible.ChapterCount(b); c++)
+                {
+                    var words = Enumerable.Range(1, bible.VerseCountIn(b, c)).Select(v => bible.GetVerse(b, c, v)).Where(t => t != null)
+                        .SelectMany(t => t!.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToArray();
+                    void Read(IEnumerable<string> parts)
+                    {
+                        var f = new ScriptureFinder(lib, null);
+                        f.SetContext(new ScriptureRef(b, c, 2, 2));
+                        foreach (var p in parts)
+                        {
+                            pieces++;
+                            foreach (var d in f.OnDraft(p).Concat(f.OnFinal(p)).Where(d => d.GoesLive))
+                                jumps.Add($"{bible.Abbrev} {Books.Get(b).Name} {c} put up {d.Ref.Display}  (heard \"{d.Heard}\")");
+                        }
+                    }
+                    foreach (int size in new[] { 2, 3, 5, 8 })
+                        for (int from = 0; from < (size == 2 ? 2 : 1); from++)
+                            Read(words.Skip(from).Chunk(size).Select(x => string.Join(' ', x)));
+                    Read(System.Text.RegularExpressions.Regex.Split(string.Join(' ', words), @"(?<=[.,;:!?])\s+").Where(x => x.Length > 0));
+                }
+            foreach (var j in jumps.Take(15)) Console.WriteLine("JUMP  " + j);
+            Console.WriteLine($"pieces: {bible.Abbrev}: {pieces:N0} pieces, {jumps.Count} jumps");
+            total += pieces; bad += jumps.Count;
+        }
+        Console.WriteLine($"pieces: {total:N0} in all, {bad} jumps");
+        return bad == 0 ? 0 : 1;
+    }
+
     /// <summary>Someone reads a passage: what goes on the screen, in order. Each line is one piece of speech, "a / b / c" its growing drafts.</summary>
     public static List<(string Label, string Got, string Want)> Follow(BibleLibrary lib)
     {
@@ -69,6 +106,37 @@ static class Reading
         Case("a pause between the two words", "2:1 2:2", open, "And the next", "verse please.");
         Case("a number jumps straight there", "2:1 2:10 2:11", open, "verse ten " + V(10), "verse eleven " + V(11));
         Case("previous verse", "2:1 2:2 2:1", open, "next verse", "go back to the previous verse");
+        string vow = kjv.GetVerse(7, 11, 35)!;
+        Case("\"go back\" read out of the verse, broken by a pause: not a request", "11:35", "Judges eleven verse thirty five", vow[..vow.IndexOf("go back")], "go back.");
+        Case("the same words quoted from another chapter", "2:1", open, vow[..vow.IndexOf("go back")], "Go back.");
+        Case("asked for in that same chapter: it works", "11:35 11:34", "Judges eleven verse thirty five", vow, "Go back.");
+        Case("asked for right after reading a verse", "2:12 2:11", "Matthew two verse twelve", V(12), "Go back.");
+        Case("the number is 666 is not Isaiah", "2:1", open, "and his number is 666", "what we give is one tenth", "the service is 10:30", "our song 2 5");
+        Case("this is chapter three verse two: the book being read", "2:1 3:2", open, "This is chapter three verse two");
+        Case("Isaiah by its name still works", "2:1 40:31", open, "Isaiah forty verse thirty one");
+        const string at5 = "Matthew two verse five";
+        foreach (var s in new[] { "Go back.", "go back", "Okay, go back please.", "No, go back.", "Let's go back.", "Go back, go back.", "Go back. Go back.", "Go back one.",
+                     "The previous one.", "The verse before.", "Go back one verse.", "Go back a verse", "One verse back please", "Take us back one verse",
+                     "Go back to the previous verse.", "Go back to the previous one.", "Go back. Go back to the previous verse.", "Read the verse before that.", "And the previous verse says" })
+            Case($"back one: {s}", "2:5 2:4", at5, s);
+        foreach (var s in new[] { "Go back two verses.", "Two verses back." }) Case($"back two: {s}", "2:5 2:3", at5, s);
+        Case("forward two", "2:5 2:7", at5, "go forward two verses");
+        foreach (var s in new[] { "Go back to verse two.", "Back to verse 2", "Let us go back to verse two again", "go / go back / go back to / go back to verse / go back to verse two / go back to verse two please" })
+            Case($"back to a verse: {s}", "2:5 2:2", at5, s);
+        foreach (var s in new[] { "They wanted to go back to Egypt.", "Don't go back.", "I will never go back", "When you go back home, tell them.", "go / go back / go back home / go back home tonight",
+                     "Go back to your seats.", "You can go back.", "We sang two verses back to back.", "Move back.", "Take it back!", "He brought me back.", "Let us move forward.", "It was a year before that." })
+            Case($"not a request: {s}", "2:5", at5, s);
+        Case("go back, a pause, to the previous verse: one request", "2:5 2:4", at5, "Go back.", "To the previous verse.");
+        Case("go back, a pause, to verse two", "2:5 2:4 2:2", at5, "Go back.", "To verse two.");
+        Case("go back twice with a pause", "2:5 2:4 2:3", at5, "Go back.", "Go back.");
+        Case("back and forward", "2:5 2:4 2:5 2:4", at5, "Go back.", "Next verse.", "Previous verse.");
+        Case("next verse heard in a draft, go back only at the end", "2:5 2:6 2:5", at5, "next verse / next verse go back / Next verse. Go back.");
+        Case("go back then next verse in one piece: next is not done twice", "2:5 2:6", at5, "go back next verse / Go back. Next verse.");
+        Case("back to a verse already named in the same breath", "2:2 2:3 2:2", "Matthew two verse two and / Matthew two verse two and verse three says / Matthew two verse two and verse three says go back to verse two please");
+        Case("back over the chapter's start", "2:1 1:25", "Matthew two verse one", "Go back.");
+        Case("back at the start of the book does nothing", "1:1", "Matthew one verse one", "Go back.");
+        Case("back more verses than there are stops at the first", "1:3 1:1", "Matthew one verse three", "Go back ten verses.");
+        Case("go back with nothing open does nothing", "", "Go back.");
         Case("counting carries on across the chapter's end", "2:23 3:1", "Matthew two verse twenty three", "next verse");
         Case("the whole passage read by calling each verse", string.Join(" ", Enumerable.Range(1, 16).Select(n => "2:" + n)),
             new[] { open }.Concat(Enumerable.Range(1, 16).SelectMany(n => n == 1 ? new[] { V(1) } : new[] { n % 2 == 0 ? "Next verse." : $"Verse {n}.", V(n) })).ToArray());

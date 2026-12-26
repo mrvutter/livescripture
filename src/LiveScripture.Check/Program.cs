@@ -40,6 +40,7 @@ if (args.Length >= 1 && args[0] == "guard")
     return flagged == 0 ? 0 : 1;
 }
 if (args.Length >= 1 && args[0] == "sweep") return Reading.Sweep(lib);
+if (args.Length >= 1 && args[0] == "pieces") return Reading.Pieces(lib);
 sw.Restart();
 var quotes = QuoteMatcher.Build(lib.Versions);
 Console.WriteLine($"Quote index: {quotes.Entries:N0} entries in {sw.ElapsedMilliseconds} ms, memory {GC.GetTotalMemory(true) / 1048576} MB");

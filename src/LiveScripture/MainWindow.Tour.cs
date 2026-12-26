@@ -28,7 +28,7 @@ public partial class MainWindow
         new(() => new FrameworkElement[] { ListenButton, LevelBar }, "Start here", "Choose the microphone, then press Start listening. The small bar moves when the app can hear."),
         new(() => new FrameworkElement[] { FoundTab, FoundList }, "Verses arrive here", "When the preacher says “John three sixteen”, it is listed here and goes on the screen by itself. A verse that was only quoted waits for you: double-click it to show it."),
         new(() => new FrameworkElement[] { VerseList }, "Double-click to show a verse", "One click only previews a verse. Double-click puts it on the screen. The verse on the screen is marked in red."),
-        new(() => new FrameworkElement[] { PrevButton, NextButton }, "Next and previous verse", "Use these, or the ↓ and ↑ keys. When the preacher says “next verse” or “verse eleven”, the screen moves by itself. Watch the preview move now."),
+        new(() => new FrameworkElement[] { PrevButton, NextButton }, "Next and previous verse", "Use these, or the ↓ and ↑ keys. When the preacher says “next verse”, “go back” or “verse eleven”, the screen moves by itself. Watch the preview move now."),
         new(() => new FrameworkElement[] { ShowButton, ClearButton }, "Show and hide", "Enter shows the previewed verse. Esc takes it off the screen."),
         new(() => new FrameworkElement[] { SearchBox }, "Find any verse", "Press Ctrl+F and type jn 3 16, or a few words you remember from the verse."),
         new(() => new FrameworkElement[] { SettingsButton }, "Settings", "Choose the projector, add your church’s Bibles, and see this tour again at any time."),
@@ -159,6 +159,7 @@ public partial class MainWindow
     static readonly string[] Tips =
     {
         "Say or hear “next verse” and the screen moves on by itself. “Verse eleven” jumps straight to verse 11.",
+        "“Go back”, “previous verse” and “go back two verses” work too. So does “go back to verse two”.",
         "Double-click any verse in the chapter to put it on the screen. One click only previews it.",
         "↓ is the next verse and ↑ the previous one. If the verse is on the screen, the screen moves too.",
         "Esc takes the verse off the screen. Enter brings it back.",

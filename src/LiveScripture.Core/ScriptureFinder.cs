@@ -46,6 +46,74 @@ public sealed class ScriptureFinder
         _lib = lib;
     }
 
+    // "Go back." said on its own, with at most a polite word around it. "Go back to Egypt" and "don't go back" are preaching.
+    static readonly System.Text.RegularExpressions.Regex OnlyGoBack = new(
+        @"^\W*(?:(?:okay|ok|so|now|and|no|sorry|wait|please|just|media|let us|let['’]?s|can you|could you)\W+)*"
+        + @"(?:(?:go|take us|take me) back|(?:the )?previous one|the verse before)"
+        + @"(?:\W+(?:go back|please|again|one|a bit|a little|small|sir|ma|for me))*\W*$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>Only for a finished piece of speech: while it is still being said, "go back" may be about to become "go back home".</summary>
+    string MarkGoBack(string text)
+    {
+        var before = SpokenText.Words(_textTail).ToList();
+        var said = new List<string>();
+        foreach (var s in SentencesOf(text))
+        {
+            said.Add(OnlyGoBack.IsMatch(s) && !IsReading(before, s) ? ReferenceDetector.GoBack : s);
+            before.AddRange(SpokenText.Words(s));
+        }
+        return string.Join(' ', said);
+    }
+
+    static readonly string[] BackWords = { "go back", "take us back", "take me back" };
+    List<(int Book, int Chapter, string Words, string[] Before)>? _backInBible;   // every place these words are in the Bible, with the words leading up to them
+
+    /// <summary>The Bible has these words too ("not to go back to Herod"), and a pause in the wrong place leaves them standing
+    /// alone. What was heard just before tells reading from asking: the verse's own words, or the last two of them exactly.</summary>
+    bool IsReading(List<string> before, string sentence)
+    {
+        var said = string.Join(' ', SpokenText.Words(sentence));
+        if (BackWords.FirstOrDefault(said.Contains) is not { } words) return false;
+        _backInBible ??= BackInBible();
+        var parts = words.Split(' ');
+        // Once the words themselves have been read out, what follows is new: "...and I cannot go back." "Go back."
+        int from = 0;
+        for (int i = 0; i + parts.Length <= before.Count; i++) if (before.Skip(i).Take(parts.Length).SequenceEqual(parts)) from = i + parts.Length;
+        // Words in the same sentence, before "go back", belong to what was heard before it.
+        var heard = before.Skip(from).Concat(SpokenText.Words(said[..said.IndexOf(words, StringComparison.Ordinal)])).TakeLast(8).ToArray();
+        var here = _refs.Context;
+        foreach (var x in _backInBible)
+        {
+            if (x.Words != words || x.Before.Length == 0) continue;
+            if (heard.Length >= 2 && x.Before.Length >= 2 && heard[^1] == x.Before[^1] && heard[^2] == x.Before[^2]) return true;
+            if (here != null && x.Book == here.Book && x.Chapter == here.Chapter && x.Before.Distinct().Count(heard.Contains) >= 3) return true;
+        }
+        return false;
+    }
+
+    List<(int, int, string, string[])> BackInBible()
+    {
+        var found = new List<(int, int, string, string[])>();
+        foreach (var bible in _lib.Versions)
+            for (int b = 1; b <= 66; b++)
+                for (int c = 1; c <= bible.ChapterCount(b); c++)
+                    for (int v = 1; v <= bible.VerseCountIn(b, c); v++)
+                    {
+                        if (bible.GetVerse(b, c, v) is not { } t || !t.Contains(" back", StringComparison.OrdinalIgnoreCase)
+                            || !BackWords.Any(w => t.Contains(w, StringComparison.OrdinalIgnoreCase))) continue;
+                        var lead = v > 1 ? SpokenText.Words(bible.GetVerse(b, c, v - 1) ?? "") : Array.Empty<string>();
+                        var all = lead.Concat(SpokenText.Words(t)).ToArray();
+                        for (int i = lead.Length; i < all.Length; i++)
+                            foreach (var w in BackWords)
+                            {
+                                var parts = w.Split(' ');
+                                if (all.Skip(i).Take(parts.Length).SequenceEqual(parts)) found.Add((b, c, w, all[Math.Max(0, i - 8)..i]));
+                            }
+                    }
+        return found;
+    }
+
     public ScriptureRef? Context => _refs.Context;
     public void SetContext(ScriptureRef r) => _refs.SetContext(r);
 
@@ -53,7 +121,7 @@ public sealed class ScriptureFinder
     public List<Detection> OnFinal(string text)
     {
         // Keep the end of the previous sentence, so "...turn to Romans" + "eight twenty eight" still joins up.
-        var joined = (_textTail + " " + text).Trim();
+        var joined = (_textTail + " " + MarkGoBack(text)).Trim();
         var results = Named(_refs.Detect(joined, commit: false, oldTokens: _tailCount));
         _named.Clear(); _steps = 0;   // the next sentence starts fresh: naming the same verse again counts again
         var tailToks = SpokenText.Tokenize(joined);
@@ -172,9 +240,14 @@ public sealed class ScriptureFinder
     /// </summary>
     List<Detection> Named(List<Detection> found)
     {
+        // A lone "go back" is never in a draft, so it is not one of the moves counted there.
+        static bool Lone(Detection d) => d.Heard == ReferenceDetector.GoBack;
+        // A move acted on in a draft that is now made out as "go back" and more: the same request.
+        int early = _steps - found.Count(d => d.Step != 0 && !Lone(d));
         int steps = 0, lastDone = -1;
         for (int i = 0; i < found.Count; i++)
-            if (found[i].Step != 0 ? ++steps <= _steps : _named.Contains(found[i].Ref.Display)) lastDone = i;
+            if (Lone(found[i])) continue;
+            else if (found[i].Step != 0 ? ++steps <= _steps : _named.Contains(Name(found[i]))) lastDone = i;
         var keep = new List<Detection>();
         steps = 0;
         for (int i = 0; i < found.Count; i++)
@@ -183,9 +256,16 @@ public sealed class ScriptureFinder
             bool past = i < lastDone;
             if (d.Step != 0)
             {
-                if (++steps <= _steps) continue;
-                _steps = steps;
-                if (past || _refs.Context is not { } here || Neighbour(here, d.Step) is not { } to) continue;
+                if (Lone(d))
+                {
+                    if (early-- > 0) continue;
+                }
+                else
+                {
+                    if (++steps <= _steps) continue;
+                    _steps = steps;
+                }
+                if (past || _refs.Context is not { } here || Move(here, d.Step) is not { } to) continue;
                 _refs.SetContext(to);
                 keep.Add(d with { Ref = to });
                 continue;
@@ -199,6 +279,16 @@ public sealed class ScriptureFinder
             keep.AddRange(kept);
         }
         return keep;
+    }
+
+    static string Name(Detection d) => d.Return ? "back to " + d.Ref.Display : d.Ref.Display;
+
+    /// <summary>So many verses on or back, stopping at the book's ends. Null when it cannot move at all.</summary>
+    ScriptureRef? Move(ScriptureRef from, int by)
+    {
+        ScriptureRef? at = null;
+        for (int n = Math.Abs(by); n > 0 && Neighbour(at ?? from, Math.Sign(by)) is { } next; n--) at = next;
+        return at;
     }
 
     /// <summary>The verse after or before this one, going into the next or previous chapter of the same book. Null at the book's ends.</summary>
@@ -222,7 +312,7 @@ public sealed class ScriptureFinder
             {
                 // Named out loud: always reported, once per sentence, even if it was quoted or named a minute ago.
                 // The pastor is calling for it now, and something else may be on the screen.
-                if (!_named.Add(k)) continue;
+                if (!_named.Add(Name(d))) continue;
                 _recent[k] = now;
                 keep.Add(d);
                 continue;

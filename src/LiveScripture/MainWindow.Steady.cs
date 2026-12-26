@@ -124,9 +124,20 @@ public partial class MainWindow
         VerseList.SelectedIndex = 18; Is("the operator looks at another verse: the screen stays", $"{_sel!.Display}; {Live()}", "Matthew 2:19; Matthew 2:7");
         OnFinal("Next verse."); Is("\"next verse\" counts from the screen, not from the preview", Live(), "Matthew 2:8");
         OnFinal("Previous verse."); Is("\"previous verse\"", Live(), "Matthew 2:7");
+        OnFinal("Go back."); Is("\"go back\"", $"{Live()}, {_found[0].Tag}", "Matthew 2:6, Asked to go back");
+        Later(); Step(-1); OnFinal("Go back."); Is("the operator pressed Up at the same moment: no verse skipped", Live(), "Matthew 2:5");
+        OnFinal("Go back two verses."); Is("\"go back two verses\"", Live(), "Matthew 2:3");
+        OnFinal("Go back to verse two."); Is("\"go back to verse two\"", Live(), "Matthew 2:2");
+        OnFinal("They wanted to go back to Egypt. Do not go back."); Is("preaching about going back: the screen stays", Live(), "Matthew 2:2");
+        OnFinal("Verse seven."); Is("and forward again", Live(), "Matthew 2:7");
         var kjv = _lib!.Reference!;
         for (int v = 7; v <= 16; v++) OnFinal(kjv.GetVerse(40, 2, v)!);
         Is("reading on without calling a verse: the screen stays, nothing else goes up", Live(), "Matthew 2:7");
+        foreach (var (b, c, v) in new[] { (43, 3, 16), (19, 23, 1), (45, 8, 28), (1, 1, 1), (50, 4, 13) }) { Later(); OnDraft(kjv.GetVerse(b, c, v)!); OnFinal(kjv.GetVerse(b, c, v)!); }
+        Is("live, five other scriptures read word for word, none named: only in Found", $"screen {Live()}, preview {_sel!.Display}, chapter {_rows.First(r => r.IsLive).Number} of {_rows.Count}, listed {_found.Count(f => f.Detection.Kind == DetectionKind.Quoted) >= 4}", "screen Matthew 2:7, preview Matthew 2:7, chapter 7 of 23, listed True");
+        OnFinal("John chapter ten verse ten."); Is("live, a scripture called by name: it switches", $"{Live()}, preview {_sel!.Display}", "John 10:10, preview John 10:10");
+        ClearScreen(); OnFinal(kjv.GetVerse(23, 40, 31)!); Is("not live: a scripture read aloud shows in the preview, and nothing goes up", $"{Live()}, preview {_sel!.Display}", "nothing, preview Isaiah 40:31");
+        OnFinal("Matthew two verse seven.");
         ClearScreen(); OnFinal("Next verse."); Is("hidden by the operator: \"next verse\" does not bring it back", Live(), "nothing");
         OnFinal("Matthew two verse one to sixteen.");
         bool sight = true; for (int v = 2; v <= 16; v++) { OnFinal($"Verse {v}."); sight &= InSight() == "True"; }
