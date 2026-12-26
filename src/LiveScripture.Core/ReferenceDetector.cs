@@ -66,7 +66,8 @@ public sealed class ReferenceDetector
                 if (r == null) continue;
                 bool everyday = book.CommonWord || Spoken && !SaidInFull(toks, i, len, book);
                 if (everyday && r.WholeChapter && !saidChapter) continue;   // "Mark 4" is too likely to be a name
-                if (Spoken && len == 1 && toks[i] == "song" && !toks.Skip(i).Take(j - i).Any(t => ChapterWords.Contains(t) || VerseWords.Contains(t) || t == ":")) continue;   // "our song 2 5"
+                // A typed short form heard on its own ("mic one two", "our song 2 5", "Dan 3 30") is a book only with "chapter", "verse" or a colon.
+                if (Spoken && len == 1 && !SaidInFull(toks, i, len, book) && !toks.Skip(i).Take(j - i).Any(t => ChapterWords.Contains(t) || VerseWords.Contains(t) || t == ":")) continue;
                 conf = r.WholeChapter ? 0.75 : 0.95;
                 if (book.CommonWord) conf -= 0.1;
             }

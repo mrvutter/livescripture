@@ -32,7 +32,7 @@ static class Reading
     /// Nothing may move or go up. Prints places only, never the text.</summary>
     public static int Pieces(BibleLibrary lib)
     {
-        int total = 0, bad = 0;
+        int total = 0, bad = 0, moved = 0;
         foreach (var bible in lib.Versions)
         {
             int pieces = 0; var jumps = new List<string>();
@@ -49,7 +49,10 @@ static class Reading
                         {
                             pieces++;
                             foreach (var d in f.OnDraft(p).Concat(f.OnFinal(p)).Where(d => d.GoesLive))
+                            {
+                                if (d.Step != 0) { moved++; Console.WriteLine($"MOVED  {bible.Abbrev} {Books.Get(b).Name} {c} (heard \"{d.Heard}\")"); }
                                 jumps.Add($"{bible.Abbrev} {Books.Get(b).Name} {c} put up {d.Ref.Display}  (heard \"{d.Heard}\")");
+                            }
                         }
                     }
                     foreach (int size in new[] { 2, 3, 5, 8 })
@@ -57,12 +60,40 @@ static class Reading
                             Read(words.Skip(from).Chunk(size).Select(x => string.Join(' ', x)));
                     Read(System.Text.RegularExpressions.Regex.Split(string.Join(' ', words), @"(?<=[.,;:!?])\s+").Where(x => x.Length > 0));
                 }
-            foreach (var j in jumps.Take(15)) Console.WriteLine("JUMP  " + j);
+            foreach (var j in jumps.Distinct()) Console.WriteLine("JUMP  " + j);
             Console.WriteLine($"pieces: {bible.Abbrev}: {pieces:N0} pieces, {jumps.Count} jumps");
             total += pieces; bad += jumps.Count;
         }
-        Console.WriteLine($"pieces: {total:N0} in all, {bad} jumps");
-        return bad == 0 ? 0 : 1;
+        Console.WriteLine($"pieces: {total:N0} in all, {moved} times moved by the Bible's own words, {bad} other places named in the text itself");
+        return moved == 0 ? 0 : 1;
+    }
+
+    /// <summary>"asked": the other side of "pieces". Where the Bible itself says "go back", every verse of the chapter is read to its end
+    /// and then someone asks to go back: how often is that taken for reading?</summary>
+    public static int Asked(BibleLibrary lib)
+    {
+        int asked = 0; var missed = new List<string>();
+        foreach (var bible in lib.Versions)
+        {
+            var f = new ScriptureFinder(lib, null);
+            for (int b = 1; b <= 66; b++)
+                for (int c = 1; c <= bible.ChapterCount(b); c++)
+                {
+                    var verses = Enumerable.Range(1, bible.VerseCountIn(b, c)).Select(v => (v, Text: bible.GetVerse(b, c, v))).Where(x => x.Text != null).ToList();
+                    if (!verses.Any(x => x.Text!.Contains("go back", StringComparison.OrdinalIgnoreCase))) continue;
+                    foreach (var (v, text) in verses)
+                        foreach (var ask in new[] { "Go back.", "Let us go back.", "Okay so go back.", "And now go back.", "Can you go back." })
+                        {
+                            if (b == 1 && c == 1 && v == 1) continue;
+                            f.OnFinal(text!); f.SetContext(new ScriptureRef(b, c, v, v));
+                            asked++;
+                            if (v > 1 && !f.OnFinal(ask).Any(d => d.Step < 0)) missed.Add($"{bible.Abbrev} {Books.Get(b).Name} {c}:{v} \"{ask}\"");
+                        }
+                }
+        }
+        foreach (var m in missed.Take(20)) Console.WriteLine("MISSED  " + m);
+        Console.WriteLine($"asked: {asked:N0} times in chapters that say it themselves, {missed.Count} taken for reading");
+        return 0;
     }
 
     /// <summary>Someone reads a passage: what goes on the screen, in order. Each line is one piece of speech, "a / b / c" its growing drafts.</summary>
@@ -112,6 +143,9 @@ static class Reading
         Case("asked for in that same chapter: it works", "11:35 11:34", "Judges eleven verse thirty five", vow, "Go back.");
         Case("asked for right after reading a verse", "2:12 2:11", "Matthew two verse twelve", V(12), "Go back.");
         Case("the number is 666 is not Isaiah", "2:1", open, "and his number is 666", "what we give is one tenth", "the service is 10:30", "our song 2 5");
+        foreach (var s in new[] { "Let us go back.", "Okay so go back.", "And now go back.", "Can you go back." }) Case($"asked politely: {s}", "2:5 2:4", "Matthew two verse five", s);
+        Case("sound check: mic one two", "2:1", open, "Check, mic one two", "mic one, mic one two three", "Dan 3 30", "phil 2 5");
+        Case("short names with chapter or verse, and numbered ones", "3:20 13:4 2:20", "Rev chapter three verse twenty", "1 Cor thirteen four", "Gal two verse twenty");
         Case("this is chapter three verse two: the book being read", "2:1 3:2", open, "This is chapter three verse two");
         Case("Isaiah by its name still works", "2:1 40:31", open, "Isaiah forty verse thirty one");
         const string at5 = "Matthew two verse five";

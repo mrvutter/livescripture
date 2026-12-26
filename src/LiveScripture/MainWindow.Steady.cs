@@ -134,6 +134,8 @@ public partial class MainWindow
         for (int v = 7; v <= 16; v++) OnFinal(kjv.GetVerse(40, 2, v)!);
         Is("reading on without calling a verse: the screen stays, nothing else goes up", Live(), "Matthew 2:7");
         foreach (var (b, c, v) in new[] { (43, 3, 16), (19, 23, 1), (45, 8, 28), (1, 1, 1), (50, 4, 13) }) { Later(); OnDraft(kjv.GetVerse(b, c, v)!); OnFinal(kjv.GetVerse(b, c, v)!); }
+        foreach (var line in new[] { "The Lord takes care of me like a shepherd, so I have everything I need.", "God loved this world so much that he gave us his only son.", "Jesus wept.", "Can two walk together, except they be agreed?" }) { Later(); OnFinal(line); }
+        Is("some of them only sounded alike", _found.Any(f => f.Detection.Kind == DetectionKind.SoundsLike).ToString(), "True");
         Is("live, five other scriptures read word for word, none named: only in Found", $"screen {Live()}, preview {_sel!.Display}, chapter {_rows.First(r => r.IsLive).Number} of {_rows.Count}, listed {_found.Count(f => f.Detection.Kind == DetectionKind.Quoted) >= 4}", "screen Matthew 2:7, preview Matthew 2:7, chapter 7 of 23, listed True");
         OnFinal("John chapter ten verse ten."); Is("live, a scripture called by name: it switches", $"{Live()}, preview {_sel!.Display}", "John 10:10, preview John 10:10");
         ClearScreen(); OnFinal(kjv.GetVerse(23, 40, 31)!); Is("not live: a scripture read aloud shows in the preview, and nothing goes up", $"{Live()}, preview {_sel!.Display}", "nothing, preview Isaiah 40:31");

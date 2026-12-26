@@ -70,7 +70,8 @@ public sealed class ScriptureFinder
     List<(int Book, int Chapter, string Words, string[] Before)>? _backInBible;   // every place these words are in the Bible, with the words leading up to them
 
     /// <summary>The Bible has these words too ("not to go back to Herod"), and a pause in the wrong place leaves them standing
-    /// alone. What was heard just before tells reading from asking: the verse's own words, or the last two of them exactly.</summary>
+    /// alone. What was heard just before tells reading from asking: the last three words leading up to them there, or, in the
+    /// chapter being read, four of the last eight in order (the voice engine mishears some).</summary>
     bool IsReading(List<string> before, string sentence)
     {
         var said = string.Join(' ', SpokenText.Words(sentence));
@@ -80,16 +81,30 @@ public sealed class ScriptureFinder
         // Once the words themselves have been read out, what follows is new: "...and I cannot go back." "Go back."
         int from = 0;
         for (int i = 0; i + parts.Length <= before.Count; i++) if (before.Skip(i).Take(parts.Length).SequenceEqual(parts)) from = i + parts.Length;
-        // Words in the same sentence, before "go back", belong to what was heard before it.
-        var heard = before.Skip(from).Concat(SpokenText.Words(said[..said.IndexOf(words, StringComparison.Ordinal)])).TakeLast(8).ToArray();
+        var heard = before.Skip(from).TakeLast(8).ToArray();
+        var polite = SpokenText.Words(said[..said.IndexOf(words, StringComparison.Ordinal)]);   // "let us", "okay so"
         var here = _refs.Context;
         foreach (var x in _backInBible)
         {
-            if (x.Words != words || x.Before.Length == 0) continue;
-            if (heard.Length >= 2 && x.Before.Length >= 2 && heard[^1] == x.Before[^1] && heard[^2] == x.Before[^2]) return true;
-            if (here != null && x.Book == here.Book && x.Chapter == here.Chapter && x.Before.Distinct().Count(heard.Contains) >= 3) return true;
+            if (x.Words != words || !x.Before.TakeLast(polite.Length).SequenceEqual(polite)) continue;
+            var lead = x.Before[..^polite.Length];
+            bool sameChapter = here != null && x.Book == here.Book && x.Chapter == here.Chapter;
+            if (lead.Length == 0) { if (sameChapter && here!.VerseFrom == 1) return true; continue; }   // the chapter opens with it
+            if (heard.Length == 0) continue;
+            if (heard.Length >= 3 && lead.Length >= 3 && heard.TakeLast(3).SequenceEqual(lead.TakeLast(3))) return true;
+            if (sameChapter && lead.TakeLast(2).Contains(heard[^1]) && InOrder(lead, heard) >= Math.Min(4, lead.Length)) return true;
         }
         return false;
+    }
+
+    /// <summary>How many words two short runs share, in the same order.</summary>
+    static int InOrder(string[] a, string[] b)
+    {
+        var n = new int[a.Length + 1, b.Length + 1];
+        for (int i = 1; i <= a.Length; i++)
+            for (int j = 1; j <= b.Length; j++)
+                n[i, j] = a[i - 1] == b[j - 1] ? n[i - 1, j - 1] + 1 : Math.Max(n[i - 1, j], n[i, j - 1]);
+        return n[a.Length, b.Length];
     }
 
     List<(int, int, string, string[])> BackInBible()

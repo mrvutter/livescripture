@@ -41,6 +41,7 @@ if (args.Length >= 1 && args[0] == "guard")
 }
 if (args.Length >= 1 && args[0] == "sweep") return Reading.Sweep(lib);
 if (args.Length >= 1 && args[0] == "pieces") return Reading.Pieces(lib);
+if (args.Length >= 1 && args[0] == "asked") return Reading.Asked(lib);
 sw.Restart();
 var quotes = QuoteMatcher.Build(lib.Versions);
 Console.WriteLine($"Quote index: {quotes.Entries:N0} entries in {sw.ElapsedMilliseconds} ms, memory {GC.GetTotalMemory(true) / 1048576} MB");
