@@ -40,6 +40,13 @@ if (args.Length >= 1 && args[0] == "guard")
     return flagged == 0 ? 0 : 1;
 }
 if (args.Length >= 1 && args[0] == "sweep") return Reading.Sweep(lib);
+if (args.Length >= 1 && args[0] == "versions")
+{
+    int bad = 0;
+    foreach (var (label, got, want) in Versions.Run(lib)) if (got != want) { bad++; Console.WriteLine($"FAIL  {label}: {got}   (wanted {want})"); }
+    Console.WriteLine($"{bad} wrong");
+    return bad;
+}
 if (args.Length >= 1 && args[0] == "pieces") return Reading.Pieces(lib);
 if (args.Length >= 1 && args[0] == "asked") return Reading.Asked(lib);
 sw.Restart();
@@ -101,6 +108,9 @@ foreach (var (say, want) in said)
     var again = f.OnFinal("Romans 8:28 again");
     Expect("a verse named again is reported again", again.Select(d => d.Ref.Display), "Romans 8:28");
 }
+
+// --- A Bible version named aloud.
+foreach (var (label, got, want) in Versions.Run(lib)) Expect("version: " + label, new[] { got }, want);
 
 // --- Reading a passage one verse at a time.
 foreach (var (label, got, want) in Reading.Follow(lib)) Expect("reading: " + label, new[] { got }, want);

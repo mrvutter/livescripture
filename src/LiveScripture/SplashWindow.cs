@@ -46,7 +46,7 @@ public sealed class SplashWindow : Window
         var title = new TextBlock { Text = "Live Scripture", FontSize = 22, FontWeight = FontWeights.SemiBold };
         title.SetResourceReference(TextBlock.ForegroundProperty, "B.Text");
         var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
-        var sub = new TextBlock { Text = version == null ? "" : $"Version {version.Major}.{version.Minor}.{version.Build}", FontSize = 12, Margin = new Thickness(0, 2, 0, 0) };
+        var sub = new TextBlock { Text = version == null ? "" : $"Version {LiveScripture.Core.UpdateCheck.Name(version)}", FontSize = 12, Margin = new Thickness(0, 2, 0, 0) };
         sub.SetResourceReference(TextBlock.ForegroundProperty, "B.Muted");
         names.Children.Add(title); names.Children.Add(sub);
         head.Children.Add(names);

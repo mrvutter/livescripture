@@ -14,7 +14,8 @@ namespace LiveScripture;
 /// </summary>
 public partial class MainWindow
 {
-    static readonly Version Mine = UpdateCheck.Three(typeof(MainWindow).Assembly.GetName().Version!);
+    static readonly Version Mine = UpdateCheck.Whole(typeof(MainWindow).Assembly.GetName().Version!);
+    static readonly string MyName = UpdateCheck.Name(Mine);
     static readonly TimeSpan Between = TimeSpan.FromHours(24);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
@@ -34,7 +35,7 @@ public partial class MainWindow
         UpdateCheckBox.IsChecked = _s.LookForUpdates;
         if (FromStore)
         {
-            UpdateText.Text = $"You have version {Mine}. The Microsoft Store keeps it up to date by itself.";
+            UpdateText.Text = $"You have version {MyName}. The Microsoft Store keeps it up to date by itself.";
             UpdateButtons.Visibility = UpdateCheckBox.Visibility = Visibility.Collapsed;
             return;
         }
@@ -78,12 +79,12 @@ public partial class MainWindow
             _s.LastUpdateCheck = DateTime.UtcNow;
             _s.Save();
             _updateFile = null;
-            ShowUpdate(_newer == null ? $"You have version {Mine}, the newest one." : null);
+            ShowUpdate(_newer == null ? $"You have version {MyName}, the newest one." : null);
         }
         catch (Exception ex)
         {
             // Offline is normal for this app: only somebody who pressed the button is told.
-            if (asked) { App.Log(ex); ShowUpdate($"You have version {Mine}. The app could not check for a newer one: there seems to be no internet connection."); }
+            if (asked) { App.Log(ex); ShowUpdate($"You have version {MyName}. The app could not check for a newer one: there seems to be no internet connection."); }
         }
         finally { _asking = false; UpdateCheckButton.IsEnabled = true; }
     }
@@ -92,15 +93,15 @@ public partial class MainWindow
     {
         bool busy = _getUpdate != null;
         UpdateButton.Visibility = _newer != null ? Visibility.Visible : Visibility.Collapsed;
-        UpdateLabel.Text = $"Update to {_newer?.Version}";
+        UpdateLabel.Text = $"Update to {(_newer == null ? "" : UpdateCheck.Name(_newer.Version))}";
         UpdateCheckButton.Visibility = _newer == null ? Visibility.Visible : Visibility.Collapsed;
         UpdateGetButton.Visibility = UpdateNewsButton.Visibility = _newer != null && !busy ? Visibility.Visible : Visibility.Collapsed;
         UpdateProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         UpdateGetText.Text = _updateFile != null ? "Close and install"
             : _newer?.Setup is { } f ? $"Download ({ModelDownload.Gb(f.Size)})" : "Open the download page";
-        UpdateText.Text = message ?? (_newer == null ? $"You have version {Mine}."
-            : _updateFile != null ? $"Version {_newer.Version} is ready. Your settings, Bibles and sermon notes stay as they are."
-            : $"Version {_newer.Version} is out. You have version {Mine}.");
+        UpdateText.Text = message ?? (_newer == null ? $"You have version {MyName}."
+            : _updateFile != null ? $"Version {UpdateCheck.Name(_newer.Version)} is ready. Your settings, Bibles and sermon notes stay as they are."
+            : $"Version {UpdateCheck.Name(_newer.Version)} is out. You have version {MyName}.");
     }
 
     void UpdateCheck_Click(object sender, RoutedEventArgs e) => _ = LookForUpdateAsync(asked: true);

@@ -162,6 +162,18 @@ static class Reading
             Case($"not a request: {s}", "2:5", at5, s);
         Case("go back, a pause, to the previous verse: one request", "2:5 2:4", at5, "Go back.", "To the previous verse.");
         Case("go back, a pause, to verse two", "2:5 2:4 2:2", at5, "Go back.", "To verse two.");
+        // As heard in a real session, 30 December 2026.
+        Case("asked again and again in one breath: one verse back", "2:5 2:4", at5, "Okay, okay, okay, go back, go back a little, go back, go back to the previous verse.");
+        Case("the same while being said: goes back at once, and only once", "2:5 2:4", at5, "okay okay go back / okay okay go back go back a / okay okay okay go back, go back a little, go back / Okay, okay, okay, go back, go back a little, go back, go back to the previous verse.");
+        Case("go back go back, then next verse in the same breath", "2:5 2:4 2:5", at5, "go back go back / go back go back next verse / Go back, go back. Next verse.");
+        foreach (var s in new[] { "Go back, let me read it again.", "I said go back.", "Can we go back?", "Hold on, go back.", "Go back to that verse.", "Go back to the last verse.", "Amen. Go back." }) Case($"go back: {s}", "2:5 2:4", at5, s);
+        foreach (var s in new[] { "Go back, each of you, to your mother's home.", "Go back, and tell them what you saw.", "When you fall, go back.", "Go back home, go back home.", "go back go back home / Go back, go back home.", "Go back to your first love." })
+            Case($"not a request: {s}", "2:5", at5, s);
+        foreach (var s in new[] { "Let's go back to 2 again", "Go back to two.", "Okay, let's go to 2", "Take us back to verse 2." }) Case($"the word verse left out: {s}", "2:5 2:2", at5, s);
+        foreach (var s in new[] { "Let us go to 200.", "Let's go to 2 people.", "We go to two services.", "Let's go to the two of them." }) Case($"not a verse: {s}", "2:5", at5, s);
+        foreach (var s in new[] { "Next bus.", "Nesbas.", "Okay, next vas.", "nest vass" }) Case($"next verse misheard: {s}", "2:5 2:6", at5, s);
+        Case("previous verse misheard", "2:5 2:4", at5, "Previous bus.");
+        foreach (var s in new[] { "The next bus leaves at noon.", "I missed the next bus." }) Case($"a real bus: {s}", "2:5", at5, s);
         Case("go back twice with a pause", "2:5 2:4 2:3", at5, "Go back.", "Go back.");
         Case("back and forward", "2:5 2:4 2:5 2:4", at5, "Go back.", "Next verse.", "Previous verse.");
         Case("next verse heard in a draft, go back only at the end", "2:5 2:6 2:5", at5, "next verse / next verse go back / Next verse. Go back.");

@@ -5,8 +5,10 @@
 
 #define AppName "Live Scripture"
 #define AppExe "Live Scripture.exe"
-#define AppVersion GetVersionNumbersString("..\publish\LiveScripture.exe")
-#define AppVersion Copy(AppVersion, 1, RPos(".", AppVersion) - 1)
+#define FileVersion GetVersionNumbersString("..\publish\LiveScripture.exe")
+#define LastPart Copy(FileVersion, RPos(".", FileVersion) + 1)
+; 1.3.6.0 is called 1.3.6, and 1.3.6.5 is called 1.3.6.05, as in the app.
+#define AppVersion Copy(FileVersion, 1, RPos(".", FileVersion) - 1) + (LastPart == "0" ? "" : (Len(LastPart) < 2 ? ".0" : ".") + LastPart)
 
 [Setup]
 #ifdef Test
@@ -34,7 +36,7 @@ AppPublisher=Vutter Limited
 AppPublisherURL=https://github.com/mrvutter/livescripture
 AppSupportURL=https://github.com/mrvutter/livescripture/issues
 AppCopyright=Copyright (C) 2026 Vutter Limited
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#FileVersion}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
 #ifdef Test

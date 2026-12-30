@@ -72,14 +72,15 @@ public partial class MainWindow
         var log = new List<string> { $"# {Path.GetFileName(model.Path)} on {engine.Backend}" };
         foreach (var wav in Directory.GetFiles(folder, "*.wav").OrderBy(f => f))
         {
-            var finder = new ScriptureFinder(lib, null);
+            var finder = new ScriptureFinder(lib, null); var versions = new VersionListener();
             var t = Stopwatch.StartNew(); var shown = new List<string>();
             void Note(List<Detection> ds) { foreach (var d in ds.Where(d => d.GoesLive)) shown.Add($"{t.Elapsed.TotalSeconds:F1}s {d.Ref.Display}"); }
+            void Heard(string? v) { if (v != null) shown.Add($"{t.Elapsed.TotalSeconds:F1}s VERSION {v}"); }
             log.Add("== " + Path.GetFileNameWithoutExtension(wav));
             using (var live = new LiveTranscriber(engine))
             {
-                live.Draft += x => { lock (finder) { if (x.Length == 0) finder.SentenceOver(); else Note(finder.OnDraft(x)); } };
-                live.Final += x => { lock (finder) { log.Add($"   {t.Elapsed.TotalSeconds:F1}s heard: {x}"); Note(finder.OnFinal(x)); } };
+                live.Draft += x => { lock (finder) { if (x.Length == 0) { finder.SentenceOver(); versions.SentenceOver(); } else { Heard(versions.OnDraft(x)); Note(finder.OnDraft(x)); } } };
+                live.Final += x => { lock (finder) { log.Add($"   {t.Elapsed.TotalSeconds:F1}s heard: {x}"); Heard(versions.OnFinal(x)); Note(finder.OnFinal(x)); } };
                 var sound = ReadWav16kMono(wav);
                 for (int i = 0; i < sound.Length; i += 1600)
                 {
@@ -183,11 +184,12 @@ public partial class MainWindow
         hub.Offline = false; hub.None = true;
         await LookForUpdateAsync(asked: true); Is("nothing published yet: newest", UpdateText.Text.Contains("newest"));
         hub.None = false;
-        foreach (var t in new[] { "v" + Mine, "v1.0.0", "nonsense" }) { hub.Tag = t; await LookForUpdateAsync(asked: true); Is($"published {t}: newest", UpdateText.Text.Contains("newest") && _newer == null); }
+        foreach (var t in new[] { "v" + MyName, "v1.0.0", "nonsense" }) { hub.Tag = t; await LookForUpdateAsync(asked: true); Is($"published {t}: newest", UpdateText.Text.Contains("newest") && _newer == null); }
         SettingsLayer.Visibility = Visibility.Visible; SettingsScroll.ScrollToEnd(); await Task.Delay(300);
         Save(this, Path.Combine(dir, "update-1-newest.png"));
         SettingsLayer.Visibility = Visibility.Collapsed;
 
+        hub.Tag = $"v{Mine.Major}.{Mine.Minor}.{Mine.Build}.{Mine.Revision + 1:00}"; await LookForUpdateAsync(asked: true); Is("a small step up counts as newer, and reads the same", UpdateText.Text.Contains(hub.Tag[1..] + " is out"));
         hub.Tag = "v" + next;
         await LookForUpdateAsync(asked: false); Is("newer one: button appears, no window opens", UpdateButton.Visibility == Visibility.Visible && !SettingsOpen);
         Is("the small update is chosen", _newer!.Setup!.Url.EndsWith("LiveScripture-Update.exe"));
@@ -214,7 +216,7 @@ public partial class MainWindow
         await GetUpdateAsync(_newer.Setup);
         Is("installs when all is well", await InstallUpdateAsync(_newer.Setup, _updateFile!) && App.RunAfterExit == _updateFile);
         App.RunAfterExit = null;
-        File.WriteAllText(Path.Combine(_updateFolder, $"Live Scripture {Mine} Update.exe"), "old");
+        File.WriteAllText(Path.Combine(_updateFolder, $"Live Scripture {MyName} Update.exe"), "old");
         ForgetOldSetups();
         Is("used setups are cleared away, the new one stays", Directory.GetFiles(_updateFolder).Length == 1);
 

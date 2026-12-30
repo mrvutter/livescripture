@@ -35,6 +35,7 @@ public sealed class ScriptureFinder
     string _textTail = "";
     int _tailCount;
     readonly HashSet<string> _named = new();   // verses named so far in the sentence being spoken (its drafts and its final)
+    int _backs;                                // "go back" already acted on in that sentence
     int _steps;                                // "next verse" / "previous verse" already acted on in that sentence
 
     public ScriptureFinder(BibleLibrary lib, QuoteMatcher? quotes, KeywordMatcher? keys = null)
@@ -46,24 +47,55 @@ public sealed class ScriptureFinder
         _lib = lib;
     }
 
-    // "Go back." said on its own, with at most a polite word around it. "Go back to Egypt" and "don't go back" are preaching.
-    static readonly System.Text.RegularExpressions.Regex OnlyGoBack = new(
-        @"^\W*(?:(?:okay|ok|so|now|and|no|sorry|wait|please|just|media|let us|let['’]?s|can you|could you)\W+)*"
-        + @"(?:(?:go|take us|take me) back|(?:the )?previous one|the verse before)"
-        + @"(?:\W+(?:go back|please|again|one|a bit|a little|small|sir|ma|for me))*\W*$",
-        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    const System.Text.RegularExpressions.RegexOptions Loose = System.Text.RegularExpressions.RegexOptions.IgnoreCase
+        | System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Compiled;
+    const string Polite = @"^\W*(?:(?:okay|ok|so|now|and|no|sorry|wait|hold on|please|just|media|amen|hallelujah|i said|let us|let['’]?s|can you|could you|can we|could we)\W+)*";
+    const string BackAsked = @"(?:(?:go|take us|take me) back|(?:the )?previous one|the verse before)";
+    const string BackMore = @"(?:\W+(?:go back|please|again|one|a bit|a little|small|sir|ma|for me|to that verse|to the last (?:verse|one)|to the verse before))*";
 
-    /// <summary>Only for a finished piece of speech: while it is still being said, "go back" may be about to become "go back home".</summary>
-    string MarkGoBack(string text)
+    // "Go back." said on its own, with at most a polite word around it. "Go back to Egypt" and "don't go back" are preaching.
+    // It may run on into another request ("go back, go back a little, go back to the previous verse", "go back, let me read it again"),
+    // but not into anything else: "Go back, each of you, to your mother's home" is in the Bible.
+    static readonly System.Text.RegularExpressions.Regex OnlyGoBack = new(Polite + BackAsked + BackMore
+        + @"(?:\W*$|(?<on>\W+to the previous (?:verse|one)\b.*)$|\s*[,;:-]\s*(?<on>(?:let me|let us|let['’]?s|i want|i need|i said|okay|ok|no|yes|yeah|wait|hold on|media|verse|the verse|that verse|that one|thank you|thanks)\b.*)$)", Loose);
+    // Said twice in a row it is asking, whatever comes next: no need to wait for the end of the sentence.
+    static readonly System.Text.RegularExpressions.Regex GoBackTwice = new(Polite + @"go back\W+(?:(?:a bit|a little|please|again)\W+)?go back\b" + BackMore + @"(?!\W+(?:home|and)\b)", Loose);
+    // "Let's go to 17", "go back to sixteen again": the word "verse" left out. Only as a whole sentence.
+    static readonly System.Text.RegularExpressions.Regex ToNumber = new(Polite
+        + @"(?:go|take us|take me|take it|move|jump)(?<back> back)? to (?<n>[\w -]+?)(?:\W+(?:again|please|now|sir|ma))*\W*$", Loose);
+    // How the voice engine writes "next verse" for some accents ("Next bus.", "Nesbas."). Only as a whole sentence.
+    static readonly System.Text.RegularExpressions.Regex MisheardVerse = new(Polite
+        + @"(?:the )?(?:(?<dir>next|nest|nex|previous)\W+(?:bus|buss|bas|bass|vas|vass|vase|vess|vest|vast)|nes[bv]as+)(?:\W+(?:again|please|sir|ma))*\W*$", Loose);
+
+    /// <summary>Puts short requests into the words the detector knows. In a sentence still being said, "go back" may be about to
+    /// become "go back home" and "twenty" to become "twenty three", so there only "go back, go back" counts.</summary>
+    string MarkRequests(string text, bool finished)
     {
         var before = SpokenText.Words(_textTail).ToList();
         var said = new List<string>();
         foreach (var s in SentencesOf(text))
         {
-            said.Add(OnlyGoBack.IsMatch(s) && !IsReading(before, s) ? ReferenceDetector.GoBack : s);
+            said.Add(finished ? Finished(s) : GoBackTwice.Match(s) is { Success: true } two && !IsReading(before, two.Value) ? ReferenceDetector.GoBack + " " + s[two.Length..] : s);
             before.AddRange(SpokenText.Words(s));
         }
         return string.Join(' ', said);
+
+        string Finished(string s)
+        {
+            if (OnlyGoBack.Match(s) is { Success: true } m)
+            {
+                var on = m.Groups["on"];
+                return IsReading(before, on.Success ? s[..on.Index] : s) ? s : ReferenceDetector.GoBack + " " + on.Value;
+            }
+            if (MisheardVerse.Match(s) is { Success: true } v) return v.Groups["dir"].Value.StartsWith("prev", StringComparison.OrdinalIgnoreCase) ? "previous verse" : "next verse";
+            if (ToNumber.Match(s) is { Success: true } t)
+            {
+                var toks = SpokenText.Tokenize(t.Groups["n"].Value);
+                var (n, used) = SpokenText.ReadNumber(toks, 0);
+                if (used > 0 && used == toks.Count) return $"go{t.Groups["back"].Value} to verse {n}";
+            }
+            return s;
+        }
     }
 
     static readonly string[] BackWords = { "go back", "take us back", "take me back" };
@@ -136,9 +168,9 @@ public sealed class ScriptureFinder
     public List<Detection> OnFinal(string text)
     {
         // Keep the end of the previous sentence, so "...turn to Romans" + "eight twenty eight" still joins up.
-        var joined = (_textTail + " " + MarkGoBack(text)).Trim();
+        var joined = (_textTail + " " + MarkRequests(text, finished: true)).Trim();
         var results = Named(_refs.Detect(joined, commit: false, oldTokens: _tailCount));
-        _named.Clear(); _steps = 0;   // the next sentence starts fresh: naming the same verse again counts again
+        _named.Clear(); _steps = _backs = 0;   // the next sentence starts fresh: naming the same verse again counts again
         var tailToks = SpokenText.Tokenize(joined);
         _tailCount = Math.Min(10, tailToks.Count);
         _textTail = string.Join(' ', tailToks.Skip(tailToks.Count - _tailCount));
@@ -237,14 +269,14 @@ public sealed class ScriptureFinder
     }
 
     /// <summary>The sentence ended without any finished text (a cough, a chair): the next one starts fresh.</summary>
-    public void SentenceOver() { _named.Clear(); _steps = 0; }
+    public void SentenceOver() { _named.Clear(); _steps = _backs = 0; }
 
     /// <summary>Early look at the sentence still being spoken: spoken references only, so the card can appear sooner.</summary>
     public List<Detection> OnDraft(string draft)
     {
         // Only full chapter-and-verse references: a half-heard "Romans eight" would otherwise make a second card.
         // ...and never one that runs to the last word heard: "Romans eight twenty" may be about to become 8:28.
-        return Named(_refs.Detect((_textTail + " " + draft).Trim(), commit: false, oldTokens: _tailCount)
+        return Named(_refs.Detect((_textTail + " " + MarkRequests(draft, finished: false)).Trim(), commit: false, oldTokens: _tailCount)
             .Where(d => d.Step != 0 || !d.Ref.WholeChapter && !d.AtEnd).ToList());
     }
 
@@ -255,11 +287,11 @@ public sealed class ScriptureFinder
     /// </summary>
     List<Detection> Named(List<Detection> found)
     {
-        // A lone "go back" is never in a draft, so it is not one of the moves counted there.
+        // A lone "go back" is counted apart from the other moves: a draft may not have made it out yet.
         static bool Lone(Detection d) => d.Heard == ReferenceDetector.GoBack;
         // A move acted on in a draft that is now made out as "go back" and more: the same request.
         int early = _steps - found.Count(d => d.Step != 0 && !Lone(d));
-        int steps = 0, lastDone = -1;
+        int steps = 0, backs = 0, lastDone = -1;
         for (int i = 0; i < found.Count; i++)
             if (Lone(found[i])) continue;
             else if (found[i].Step != 0 ? ++steps <= _steps : _named.Contains(Name(found[i]))) lastDone = i;
@@ -273,6 +305,8 @@ public sealed class ScriptureFinder
             {
                 if (Lone(d))
                 {
+                    if (++backs <= _backs) continue;
+                    _backs = backs;
                     if (early-- > 0) continue;
                 }
                 else

@@ -112,6 +112,8 @@ public partial class MainWindow : Window
     (int Book, int Chapter, string Version) _browsing;
     bool _syncing;                 // true while the code (not the operator) is moving the lists
     bool _hereOnly;                // live in this window only: no second screen is connected
+    readonly VersionListener _versions = new();
+    DateTime _toldUntil;
     bool _testMode, _testOneScreen;
     string? _transcriptFile;
     bool _ready;
@@ -272,8 +274,11 @@ public partial class MainWindow : Window
         _live.Level += l => Dispatcher.BeginInvoke(() => LevelBar.Value = l);
         _live.Problem += p => Dispatcher.BeginInvoke(() => StatusText.Text = "Problem: " + p);
         _live.Timing += (took, len) => Dispatcher.BeginInvoke(() =>
+        {
+            if (DateTime.UtcNow < _toldUntil) return;
             StatusText.Text = $"Listening — last phrase ({len.TotalSeconds:F0}s of speech) read in {took.TotalSeconds:F1}s"
-                + (_live?.FinalsWaiting > 2 ? "  ⚠ falling behind: choose a faster model" : ""));
+                + (_live?.FinalsWaiting > 2 ? "  ⚠ falling behind: choose a faster model" : "");
+        });
         // Asked again here: the list may have changed while the voice model loaded.
         if (MicBox.SelectedItem is not Mic mic) { StatusText.Text = "No microphone found."; return; }
         _loadingEngine = true; ListenButton.IsEnabled = false; ListenText.Text = "Getting ready…";
@@ -334,6 +339,8 @@ public partial class MainWindow : Window
     {
         _draft = text;
         RenderTranscript();
+        if (text.Length == 0) _versions.SentenceOver();
+        else if (_versions.OnDraft(text) is { } v) VersionAsked(v, "(still being spoken) " + text);
         if (_finder == null) return;
         if (text.Length == 0) { _finder.SentenceOver(); return; }
         foreach (var d in _finder.OnDraft(text)) AddFound(d, "(still being spoken) " + text);
@@ -348,9 +355,32 @@ public partial class MainWindow : Window
         Record($"[{DateTime.Now:HH:mm:ss}] {text}");
         RenderTranscript();
         if (!_listening) SaveNotesSoon();   // the last sentence arrives a moment after STOP
+        // Before the verses: "John three sixteen in the NIV" goes up in the NIV at once.
+        if (_versions.OnFinal(text) is { } v) VersionAsked(v, text);
         if (_finder == null) return;
         foreach (var d in _finder.OnFinal(text)) AddFound(d, text);
     }
+
+    /// <summary>The pastor named a Bible version. The church stays in it until another is named or picked. With Auto-live off
+    /// only the preview changes: what is on the screen waits for the operator, as verses do.</summary>
+    void VersionAsked(string abbrev, string heard)
+    {
+        if (_lib == null) return;
+        if (_lib[abbrev] == null)
+        {
+            Record($"            -- {abbrev} was asked for, but it is not on this computer   from: \"{heard}\"");
+            Tell($"The pastor asked for {abbrev}. It is not on this computer: Settings, Add Bibles.");
+            return;
+        }
+        bool toScreen = _s.AutoLive;
+        if (_s.Version == abbrev && SelBible?.Abbrev == abbrev && (!toScreen || !_onScreen || _onAirVersion == abbrev)) return;
+        Record($"            -- VERSION: {abbrev}   from: \"{heard}\"");
+        Tell($"Changed to {abbrev}: the pastor asked for it." + (toScreen || !_onScreen ? "" : " Press SHOW to put it on the screen."));
+        SetVersion(abbrev, toScreen);
+    }
+
+    /// <summary>A message the operator should have time to read: the "last phrase" line leaves it alone for a few seconds.</summary>
+    void Tell(string message) { StatusText.Text = message; _toldUntil = DateTime.UtcNow.AddSeconds(6); }
 
     void RenderTranscript()
     {
@@ -569,6 +599,8 @@ public partial class MainWindow : Window
     void RenderSelected()
     {
         var b = SelBible;
+        // The lit button is the version being looked at, also when a verse opened in the one the pastor was reading.
+        foreach (ToggleButton t in VersionPanel.Children) t.IsChecked = (string)t.Tag == (b?.Abbrev ?? _s.Version);
         SyncBrowse();
         if (_sel == null || b == null) { UpdateShowButton(); return; }
         var p = Passage(_sel, b);
@@ -750,11 +782,10 @@ public partial class MainWindow : Window
 
     void Version_Click(object sender, RoutedEventArgs e) => SetVersion((string)((ToggleButton)sender).Tag);
 
-    void SetVersion(string abbrev)
+    void SetVersion(string abbrev, bool toScreen = true)
     {
         _s.Version = abbrev;
         _selVersion = null;
-        foreach (ToggleButton b in VersionPanel.Children) b.IsChecked = (string)b.Tag == abbrev;
         if (CurrentBible is { } bible)
         {
             foreach (var f in _found) f.Preview = Preview(f.Detection.Ref, bible);
@@ -764,7 +795,12 @@ public partial class MainWindow : Window
         // search again in this version (also when the first search is still running), keeping the verse being previewed
         if ((ResultsOpen || _searching) && SearchBox.Text.Trim() is { Length: > 0 } q) StartWordSearch(q, focusList: false, keep: _sel);
         // Changing version on purpose also changes the version of what is on the screen (same verse).
-        if (_onScreen && _lib?[abbrev] != null) { _onAirVersion = abbrev; RenderOnAir(); }
+        // A few versions leave a verse out (Acts 8:37 in the NIV): then the screen keeps the text and the name it had.
+        if (toScreen && _onScreen && _onAir != null && _lib?[abbrev] is { } to)
+        {
+            if (Passage(_onAir, to).Verses.Count > 0) { _onAirVersion = abbrev; RenderOnAir(); }
+            else Tell($"{abbrev} doesn't have {_onAir.Display}, so the screen stays in {_onAirVersion}.");
+        }
         if (!_testMode) _s.Save();
     }
 

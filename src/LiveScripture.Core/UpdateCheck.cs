@@ -39,7 +39,7 @@ public static class UpdateCheck
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        if (!Version.TryParse(Text(root, "tag_name").TrimStart('v', 'V'), out var v) || Three(v) <= Three(mine)) return null;
+        if (!Version.TryParse(Text(root, "tag_name").TrimStart('v', 'V'), out var v) || Whole(v) <= Whole(mine)) return null;
         ModelFile? setup = null;
         if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             foreach (var name in Setups)
@@ -50,11 +50,11 @@ public static class UpdateCheck
                     if (Text(a, "name") != name || !a.TryGetProperty("size", out var size) || !size.TryGetInt64(out long bytes) || bytes <= 0) continue;
                     if (!url.StartsWith(Releases + "/download/", StringComparison.Ordinal)) continue;
                     if (!print.StartsWith("sha256:") || print.Length != 71) continue;
-                    setup = new ModelFile($"Live Scripture {Three(v)} {(name.Contains("Update") ? "Update" : "Setup")}.exe", url, bytes, print[7..].ToLowerInvariant());
+                    setup = new ModelFile($"Live Scripture {Name(v)} {(name.Contains("Update") ? "Update" : "Setup")}.exe", url, bytes, print[7..].ToLowerInvariant());
                 }
                 if (setup != null) break;
             }
-        return new NewVersion(Three(v), Releases, setup);
+        return new NewVersion(Whole(v), Releases, setup);
     }
 
     /// <summary>Is the downloaded setup still exactly the published one?</summary>
@@ -65,7 +65,11 @@ public static class UpdateCheck
         return Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static Version Three(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
+    /// <summary>All four parts, with nothing left unsaid, so "1.3.6" and "1.3.6.0" are the same and "1.3.6.05" comes after both.</summary>
+    public static Version Whole(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
+
+    /// <summary>As people read it: "1.3.6", and the small steps between as "1.3.6.05".</summary>
+    public static string Name(Version v) => $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}" + (v.Revision > 0 ? $".{v.Revision:00}" : "");
 
     static string Text(JsonElement e, string name) => e.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString()! : "";
 }

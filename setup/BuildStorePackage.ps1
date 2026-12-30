@@ -14,6 +14,7 @@ if (-not (Test-Path $exe)) { throw "Run BuildSetup.bat first." }
 $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
 if (-not $makeappx) { throw "The Windows SDK is not installed: https://developer.microsoft.com/windows/downloads/windows-sdk" }
 $v = (Get-Item $exe).VersionInfo
+if ($v.FilePrivatePart -ne 0) { throw "The Store keeps the fourth part of the number for itself. Give the app a three-part version (such as 1.3.7) for the Store." }
 $version = "$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).0"
 $esc = { param($s) [Security.SecurityElement]::Escape($s) }
 

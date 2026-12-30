@@ -2,6 +2,7 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -178,6 +179,7 @@ public partial class MainWindow
         VerseList.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = Control.MouseDoubleClickEvent, Source = hit });
         Is("another chapter came up between the two clicks: the verse first clicked goes up", Live(), "John 3:2");
         Later();
+        VersionChecks(dir, Is);
         SetVersion("GNT");
         if (SelBible?.Abbrev == "GNT")
         {
@@ -194,5 +196,44 @@ public partial class MainWindow
         SetVersion(version);
         Later(); OnFinal("Romans chapter eight verse twenty eight.");
         File.WriteAllText(Path.Combine(dir, "reading-checks.txt"), log.ToString());
+    }
+
+    /// <summary>Test: the pastor names a Bible version, and the lit version button is the one being looked at.</summary>
+    void VersionChecks(string dir, Action<string, string, string> Is)
+    {
+        if (_lib is not { Versions.Count: 8 }) { Is("version by voice: needs all eight Bibles", (_lib?.Versions.Count ?? 0).ToString(), "8"); return; }
+        string was = _s.Version;
+        string Now() => _onScreen ? $"{_onAir!.Display} {_onAirVersion}" : "nothing";
+        string Lit() => string.Join(",", VersionPanel.Children.OfType<ToggleButton>().Where(b => b.IsChecked == true).Select(b => (string)b.Tag));
+        SetVersion("NKJV"); OnFinal("John chapter three verse sixteen."); Is("before", $"{Now()}, lit {Lit()}", "John 3:16 NKJV, lit NKJV");
+        OnFinal("N I V."); Is("\"N I V\": the verse and the button change", $"{Now()}, preview {SelBible!.Abbrev}, list {_browsing.Version}, lit {Lit()}", "John 3:16 NIV, preview NIV, list NIV, lit NIV");
+        Save(this, Path.Combine(dir, "version-by-voice.png"));
+        Is("and the operator is told", StatusText.Text, "Changed to NIV: the pastor asked for it.");
+        OnFinal("Next verse."); Is("the next verse stays in it", Now(), "John 3:17 NIV");
+        OnFinal("Romans chapter eight verse twenty eight."); Is("so does another scripture", Now(), "Romans 8:28 NIV");
+        OnFinal("New Living Translation."); Is("said in full", $"{Now()}, lit {Lit()}", "Romans 8:28 NLT, lit NLT");
+        OnFinal("The message today is about good news, and God amplified it."); Is("everyday words change nothing", Now(), "Romans 8:28 NLT");
+        OnFinal("Message translation."); Is("Message translation", Now(), "Romans 8:28 MSG");
+        OnFinal("Amplified version."); Is("Amplified version", Now(), "Romans 8:28 AMP");
+        OnDraft("John three sixteen in the KJV"); OnDraft("John three sixteen in the KJV says"); OnFinal("John three sixteen in the KJV says so."); Is("verse and version in one breath", Now(), "John 3:16 KJV");
+        OnDraft("NIV please"); SetVersion("NKJV"); OnFinal("NIV, please."); Is("the operator chose another while it was being said: theirs stays", Now(), "John 3:16 NKJV");
+        OnFinal("English Standard Version."); Is("one that is not here: nothing changes, the operator is told", $"{Now()}, {StatusText.Text.Contains("ESV")}", "John 3:16 NKJV, True");
+        OnFinal("Acts chapter eight verse thirty seven."); OnFinal("NIV."); bool has = Passage(_onAir!, _lib["NIV"]!).Verses.Count > 0;
+        Is("a verse that version leaves out: the screen keeps its text and its name", Now(), has ? "Acts 8:37 NIV" : "Acts 8:37 NKJV");
+        SetVersion("NKJV"); OnFinal("John three sixteen."); _s.AutoLive = false; OnFinal("NLT.");
+        Is("Auto-live off: only the preview changes", $"{Now()}, preview {SelBible!.Abbrev}, SHOW lit {ShowButton.IsEnabled}", "John 3:16 NKJV, preview NLT, SHOW lit True"); _s.AutoLive = true;
+        SetVersion("NKJV"); ClearScreen(); OnFinal("NIV."); Is("nothing on the screen: nothing goes up", $"{Now()}, lit {Lit()}", "nothing, lit NIV");
+
+        // A verse read aloud opens in the version whose wording was used, and its button lights up.
+        SetVersion("NKJV"); ClearScreen(); FoundList.SelectedIndex = -1;
+        var read = new FoundItem { Detection = new Detection(new ScriptureRef(45, 12, 2, 2), DetectionKind.Quoted, 0.9, "") { HeardVersion = "NLT" }, Time = "" };
+        _found.Insert(0, read); FoundList.SelectedItem = read;
+        Is("found in another version: the button follows", $"preview {SelBible!.Abbrev}, lit {Lit()}", "preview NLT, lit NLT");
+        Save(this, Path.Combine(dir, "version-follows.png"));
+        Step(+1); Is("reading on from it: still that version", $"{SelBible!.Abbrev}, lit {Lit()}", "NLT, lit NLT");
+        OnFinal("John three sixteen."); Is("a scripture named next: back in the church's version", $"{Now()}, lit {Lit()}", "John 3:16 NKJV, lit NKJV");
+        FoundList.SelectedItem = read; Version_Click(VersionPanel.Children.OfType<ToggleButton>().First(b => (string)b.Tag == "NLT"), new RoutedEventArgs());
+        OnFinal("John three sixteen."); Is("clicking the lit button keeps that version", $"{Now()}, lit {Lit()}", "John 3:16 NLT, lit NLT");
+        _found.Remove(read); SetVersion(was);
     }
 }

@@ -392,7 +392,7 @@
                     <DockPanel Grid.Row="3">
                         <CheckBox x:Name="AutoCheck" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="8,0,0,0"
                                   Content="Auto-live" Checked="Options_Changed" Unchecked="Options_Changed"
-                                  ToolTip="On: “John three sixteen”, “verse eleven”, “next verse” and “go back” go on the screen by themselves. Verses that were only quoted still wait for you."/>
+                                  ToolTip="On: “John three sixteen”, “verse eleven”, “next verse”, “go back” and a version such as “NIV” change the screen by themselves. Verses that were only quoted still wait for you."/>
                         <TextBlock x:Name="LiveHead" Style="{StaticResource Head}" Text="Live" Margin="0,0,10,0"/>
                         <TextBlock x:Name="LiveRef" Foreground="{DynamicResource B.Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="Nothing on the screen"/>
                     </DockPanel>

@@ -160,6 +160,7 @@ public partial class MainWindow
     {
         "Say or hear “next verse” and the screen moves on by itself. “Verse eleven” jumps straight to verse 11.",
         "“Go back”, “previous verse” and “go back two verses” work too. So does “go back to verse two”.",
+        "Say a Bible version and the screen changes to it: “NIV”, “New Living Translation”, “give me the Amplified”.",
         "Double-click any verse in the chapter to put it on the screen. One click only previews it.",
         "↓ is the next verse and ↑ the previous one. If the verse is on the screen, the screen moves too.",
         "Esc takes the verse off the screen. Enter brings it back.",
